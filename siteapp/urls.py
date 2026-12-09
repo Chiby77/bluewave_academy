@@ -11,6 +11,7 @@ from . import api_mobile
 from . import exam_views
 from . import features_views
 from . import admin_exam_tools
+from . import api_mobile_v3 as m3
 from .forms import CustomPasswordResetForm, CustomSetPasswordForm
 
 app_name = "siteapp"
@@ -375,6 +376,49 @@ urlpatterns = [
     path("administration/downloads/", features_views.admin_downloads, name="admin_downloads"),
 
     # ==================== MOBILE API ====================
+    # ==================== MOBILE API v3 (guest-friendly) ====================
+    path("api/mobile/auth/logout/", api_auth.api_logout, name="mobile_api_logout"),
+    path("api/mobile/home/", m3.home, name="m3_home"),
+    path("api/mobile/exams/", m3.exams, name="m3_exams"),
+    path("api/mobile/exams/<int:exam_id>/", m3.exam_detail, name="m3_exam_detail"),
+    path("api/mobile/exams/<int:exam_id>/start/", m3.exam_start, name="m3_exam_start"),
+    path("api/mobile/attempts/<int:attempt_id>/save/", m3.attempt_save, name="m3_attempt_save"),
+    path("api/mobile/attempts/<int:attempt_id>/submit/", m3.attempt_submit, name="m3_attempt_submit"),
+    path("api/mobile/attempts/<int:attempt_id>/proctor/", m3.attempt_proctor, name="m3_attempt_proctor"),
+    path("api/mobile/attempts/<int:attempt_id>/run/", m3.attempt_run, name="m3_attempt_run"),
+    path("api/mobile/attempts/<int:attempt_id>/check/", m3.attempt_check, name="m3_attempt_check"),
+    path("api/mobile/attempts/<int:attempt_id>/result/", m3.attempt_result, name="m3_attempt_result"),
+    path("api/mobile/results/", m3.results, name="m3_results"),
+    path("api/mobile/downloads/", m3.downloads, name="m3_downloads"),
+    path("api/mobile/downloads/<int:resource_id>/link/", m3.download_link, name="m3_download_link"),
+    path("api/mobile/papers/<int:paper_id>/link/", m3.paper_link, name="m3_paper_link"),
+    path("api/mobile/blog/", m3.blog, name="m3_blog"),
+    path("api/mobile/blog/<slug:slug>/", m3.blog_post, name="m3_blog_post"),
+    path("api/mobile/community/", m3.community, name="m3_community"),
+    path("api/mobile/community/vote/", m3.community_vote, name="m3_community_vote"),
+    path("api/mobile/community/reply/<int:reply_id>/accept/", m3.community_accept, name="m3_community_accept"),
+    path("api/mobile/community/<slug:slug>/", m3.community_post, name="m3_community_post"),
+    path("api/mobile/community/<slug:slug>/reply/", m3.community_reply, name="m3_community_reply"),
+    path("api/mobile/community/<slug:slug>/ai/", m3.community_ai, name="m3_community_ai"),
+    path("api/mobile/ide/languages/", m3.ide_languages, name="m3_ide_languages"),
+    path("api/mobile/ide/run/", m3.ide_run, name="m3_ide_run"),
+    path("api/mobile/ide/ai/", m3.ide_ai, name="m3_ide_ai"),
+    path("api/mobile/ide/snippets/", m3.snippets, name="m3_snippets"),
+    path("api/mobile/ide/snippets/<int:snippet_id>/", m3.snippet_delete, name="m3_snippet_delete"),
+    path("api/mobile/diagrams/", m3.diagrams, name="m3_diagrams"),
+    path("api/mobile/diagrams/generate/", m3.diagram_generate, name="m3_diagram_generate"),
+    path("api/mobile/diagrams/<int:diagram_id>/", m3.diagram_delete, name="m3_diagram_delete"),
+    path("api/mobile/tutor/history/", m3.tutor_history, name="m3_tutor_history"),
+    path("api/mobile/tutor/chat/", m3.tutor_chat, name="m3_tutor_chat"),
+    path("api/mobile/tutor/reset/", m3.tutor_reset, name="m3_tutor_reset"),
+    path("api/mobile/live/", m3.live, name="m3_live"),
+    path("api/mobile/live/<slug:room_code>/join/", m3.live_join, name="m3_live_join"),
+    path("api/mobile/lessons/", m3.lessons, name="m3_lessons"),
+    path("api/mobile/notifications/", m3.notifications, name="m3_notifications"),
+    path("api/mobile/notifications/read-all/", m3.notifications_read, name="m3_notifications_read"),
+    path("api/mobile/web-link/", m3.web_link, name="m3_web_link"),
+    path("m/web-login/<str:token>/", m3.mobile_web_login, name="mobile_web_login"),
+    path("m/file/<str:token>/", m3.mobile_file, name="mobile_file"),
     path("api/mobile/auth/login/", api_auth.api_login, name="mobile_api_login"),
     path("api/mobile/auth/register/", api_auth.api_register, name="mobile_api_register"),
     path("api/mobile/auth/profile/", api_auth.api_profile, name="mobile_api_profile"),

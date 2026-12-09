@@ -2,21 +2,26 @@
   "expo": {
     "name": "Bluewave Academy",
     "slug": "bluewave-academy",
-    "version": "1.0.0",
+    "version": "3.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "bluewave",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.bluewave.academy"
+      "bundleIdentifier": "com.bluewave.academy",
+      "buildNumber": "30"
     },
     "android": {
       "adaptiveIcon": {
         "foregroundImage": "./assets/images/adaptive-icon.png",
-        "backgroundColor": "#0F172A"
+        "backgroundColor": "#0B1324"
       },
-      "package": "com.bluewave.academy"
+      "package": "com.bluewave.academy",
+      "versionCode": 30,
+      "permissions": [
+        "INTERNET"
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -31,7 +36,7 @@
         {
           "image": "./assets/images/splash.png",
           "resizeMode": "contain",
-          "backgroundColor": "#0F172A"
+          "backgroundColor": "#0B1324"
         }
       ]
     ],
@@ -42,7 +47,9 @@
       "router": {},
       "eas": {
         "projectId": "fe03deca-cbb5-4711-8eff-d386e175efa7"
-      }
-    }
+      },
+      "apiUrl": "https://bluewaveacademy-production.up.railway.app"
+    },
+    "description": "Bluewave Academy \u2014 exams, live classes, a 30+ language code IDE, AI diagrams, AI tutor, community and past papers."
   }
 }

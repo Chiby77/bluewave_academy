@@ -1,12 +1,6 @@
 import { Redirect } from 'expo-router';
-import { useAuthStore } from '../store/useAuthStore';
 
+// Guest-first: everyone lands on Home; features that need an account ask for it in place.
 export default function Index() {
-  const { token } = useAuthStore();
-
-  if (!token) {
-    return <Redirect href="/(auth)/login" />;
-  }
-
-  return <Redirect href="/(tabs)/dashboard" />;
+  return <Redirect href="/(tabs)" />;
 }

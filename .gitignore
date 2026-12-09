@@ -137,3 +137,7 @@ temp/
 node_modules/
 npm-debug.log
 yarn-error.log
+
+# The mobile app's source lives in mobile/lib (the Python 'lib/' rule above must not hide it)
+!mobile/lib/
+!mobile/lib/**

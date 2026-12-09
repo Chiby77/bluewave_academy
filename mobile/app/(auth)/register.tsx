@@ -1,108 +1,55 @@
 import { useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import * as SecureStore from 'expo-secure-store';
-import { useAuthStore } from '../../store/useAuthStore';
-import apiClient from '../../lib/apiClient';
+import { useQueryClient } from '@tanstack/react-query';
+import { X } from 'lucide-react-native';
+import { api } from '../../lib/api';
+import { useAuth } from '../../lib/auth';
+import { brand, useTheme } from '../../lib/theme';
+import { Button, Chip, Field, H1, P, Row, Screen } from '../../components/ui';
 
-export default function RegisterScreen() {
-  const [firstName, setFirstName] = useState('');
-  const [lastName, setLastName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
+export default function Register() {
+  const t = useTheme();
   const router = useRouter();
-  const { setAuth } = useAuthStore();
+  const qc = useQueryClient();
+  const { signIn } = useAuth();
+  const [f, setF] = useState({ first_name: '', last_name: '', email: '', school: '', phone: '', password: '', level: 'beginner' });
+  const [busy, setBusy] = useState(false);
+  const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
 
-  const handleRegister = async () => {
-    if (!email || !password || !firstName || !lastName) {
-      Alert.alert('Error', 'Please fill in all fields');
-      return;
-    }
-
-    setLoading(true);
+  const submit = async () => {
+    setBusy(true);
     try {
-      const response = await apiClient.post('/auth/register/', { 
-        email, 
-        password,
-        first_name: firstName,
-        last_name: lastName
-      });
-      const { token, user } = response.data;
-      
-      await SecureStore.setItemAsync('authToken', token);
-      setAuth(token, user);
-      
-      router.replace('/(tabs)/dashboard');
-    } catch (error: any) {
-      Alert.alert('Registration Failed', error.response?.data?.error || 'An error occurred');
-    } finally {
-      setLoading(false);
-    }
+      const r = await api.post('/auth/register/', f);
+      await signIn(r.token, r.user);
+      qc.invalidateQueries();
+      Alert.alert('Welcome to Bluewave!', `Your student ID is ${r.user.student_id || 'being generated'}.`);
+      router.replace('/(tabs)');
+    } catch (e: any) { Alert.alert('Could not create account', e.message); }
+    setBusy(false);
   };
 
   return (
-    <View className="flex-1 justify-center px-6 bg-brand-slate">
-      <View className="items-center mb-10">
-        <Text className="text-3xl font-bold text-white mb-2">Create Account</Text>
-        <Text className="text-gray-400">Join Bluewave Academy</Text>
-      </View>
-
-      <View className="space-y-4">
-        <TextInput
-          className="bg-white/10 text-white px-4 py-3 rounded-xl border border-white/20"
-          placeholder="First Name"
-          placeholderTextColor="#9ca3af"
-          value={firstName}
-          onChangeText={setFirstName}
-        />
-        
-        <TextInput
-          className="bg-white/10 text-white px-4 py-3 rounded-xl border border-white/20 mt-4"
-          placeholder="Last Name"
-          placeholderTextColor="#9ca3af"
-          value={lastName}
-          onChangeText={setLastName}
-        />
-
-        <TextInput
-          className="bg-white/10 text-white px-4 py-3 rounded-xl border border-white/20 mt-4"
-          placeholder="Email"
-          placeholderTextColor="#9ca3af"
-          autoCapitalize="none"
-          keyboardType="email-address"
-          value={email}
-          onChangeText={setEmail}
-        />
-        
-        <TextInput
-          className="bg-white/10 text-white px-4 py-3 rounded-xl border border-white/20 mt-4"
-          placeholder="Password"
-          placeholderTextColor="#9ca3af"
-          secureTextEntry
-          value={password}
-          onChangeText={setPassword}
-        />
-
-        <TouchableOpacity 
-          className="bg-brand-blue py-4 rounded-xl mt-6 items-center flex-row justify-center"
-          onPress={handleRegister}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color="white" />
-          ) : (
-            <Text className="text-white font-bold text-lg">Sign Up</Text>
-          )}
-        </TouchableOpacity>
-      </View>
-      
-      <View className="flex-row justify-center mt-6">
-        <Text className="text-gray-400">Already have an account? </Text>
-        <TouchableOpacity onPress={() => router.push('/(auth)/login')}>
-          <Text className="text-brand-teal font-semibold">Sign In</Text>
-        </TouchableOpacity>
-      </View>
-    </View>
+    <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Screen>
+        <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)'))} style={{ alignSelf: 'flex-end', padding: 6 }}><X color={t.ink} /></Pressable>
+        <H1>Create your free account</H1>
+        <P muted style={{ marginTop: 4, marginBottom: 20 }}>Works on the website too.</P>
+        <Row><View style={{ flex: 1 }}><Field label="First name" value={f.first_name} onChangeText={set('first_name')} /></View>
+          <View style={{ flex: 1 }}><Field label="Last name" value={f.last_name} onChangeText={set('last_name')} /></View></Row>
+        <Field label="Email" value={f.email} onChangeText={set('email')} autoCapitalize="none" keyboardType="email-address" />
+        <Field label="School / college" value={f.school} onChangeText={set('school')} />
+        <Field label="Phone (optional)" value={f.phone} onChangeText={set('phone')} keyboardType="phone-pad" placeholder="+263…" />
+        <Text style={{ color: t.ink2, fontWeight: '700', fontSize: 13, marginBottom: 6 }}>Level</Text>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+          {[['beginner', 'Beginner'], ['intermediate', 'Intermediate'], ['advanced', 'Advanced']].map(([k, l]) => <Chip key={k} label={l} active={f.level === k} onPress={() => set('level')(k)} />)}
+        </ScrollView>
+        <Field label="Password" value={f.password} onChangeText={set('password')} secureTextEntry help="At least 8 characters." />
+        <Button title="Create account" loading={busy} disabled={!f.first_name || !f.email || f.password.length < 8} onPress={submit} />
+        <Pressable onPress={() => router.replace('/(auth)/login')} style={{ marginTop: 20, alignSelf: 'center' }}>
+          <Text style={{ color: t.muted }}>Already have an account? <Text style={{ color: brand.blue, fontWeight: '800' }}>Sign in</Text></Text>
+        </Pressable>
+      </Screen>
+    </KeyboardAvoidingView>
   );
 }

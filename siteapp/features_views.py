@@ -746,21 +746,13 @@ def tutor(request):
     })
 
 
-@login_required(login_url=LOGIN)
-@require_POST
-def tutor_chat(request):
+def tutor_reply(user, message, mode="tutor"):
+    """Shared by the web tutor page and the mobile API. Returns (text, provider)."""
     from .ai_engine import ai_chat
-    data = json.loads(request.body or b"{}")
-    message = (data.get("message") or "").strip()[:6000]
-    mode = data.get("mode", "tutor")
-    if not message:
-        return JsonResponse({"ok": False, "error": "Type a question."}, status=400)
-    if not _rate_ok(request, "tutor", 80, 3600):
-        return JsonResponse({"ok": False, "error": "You've reached the hourly tutor limit (80). Take a break and come back!"}, status=429)
-    convo = TutorConversation.objects.filter(user=request.user).order_by("-updated_at").first() or \
-        TutorConversation.objects.create(user=request.user)
+    convo = TutorConversation.objects.filter(user=user).order_by("-updated_at").first() or \
+        TutorConversation.objects.create(user=user)
     TutorMessage.objects.create(conversation=convo, role="user", content=message)
-    ctx, _ = _tutor_context(request.user)
+    ctx, _ = _tutor_context(user)
     modes = {
         "tutor": "Teach step by step using the Socratic method where helpful; check understanding with a short question at the end.",
         "quiz": "Quiz the student: ask ONE exam-style question at a time on the topic, wait for their answer, then mark it and explain.",
@@ -786,6 +778,20 @@ def tutor_chat(request):
         provider = "offline"
     TutorMessage.objects.create(conversation=convo, role="assistant", content=text)
     TutorConversation.objects.filter(pk=convo.pk).update(updated_at=timezone.now())
+    return text, provider
+
+
+@login_required(login_url=LOGIN)
+@require_POST
+def tutor_chat(request):
+    data = json.loads(request.body or b"{}")
+    message = (data.get("message") or "").strip()[:6000]
+    mode = data.get("mode", "tutor")
+    if not message:
+        return JsonResponse({"ok": False, "error": "Type a question."}, status=400)
+    if not _rate_ok(request, "tutor", 80, 3600):
+        return JsonResponse({"ok": False, "error": "You've reached the hourly tutor limit (80). Take a break and come back!"}, status=429)
+    text, provider = tutor_reply(request.user, message, mode)
     return JsonResponse({"ok": True, "reply": text, "provider": provider})
 
 

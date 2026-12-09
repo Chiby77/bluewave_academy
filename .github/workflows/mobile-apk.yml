@@ -1,0 +1,76 @@
+name: Mobile APK
+
+# Builds the Android APK of the Bluewave Academy app on every push to main that
+# touches mobile/, and on demand (Actions → Mobile APK → Run workflow).
+# The APK is attached to the "mobile-latest" GitHub release and kept as a run artifact.
+
+on:
+  push:
+    branches: [main]
+    paths: ["mobile/**", ".github/workflows/mobile-apk.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mobile-apk
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -Dorg.gradle.daemon=false"
+      EXPO_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        run: |
+          npm install --no-audit --no-fund --legacy-peer-deps
+          npx expo install --fix -- --legacy-peer-deps || true
+
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --no-install --clean
+
+      - name: Build release APK
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Rename APK
+        run: |
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/app-release.apk "dist/BluewaveAcademy-v$(node -p "require('./app.json').expo.version")-${GITHUB_SHA::7}.apk"
+          ls -la dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bluewave-academy-apk
+          path: mobile/dist/*.apk
+          retention-days: 30
+
+      - name: Publish to the "mobile-latest" release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: mobile-latest
+          name: Bluewave Academy — latest Android build
+          prerelease: true
+          make_latest: false
+          body: |
+            Latest Android build of the Bluewave Academy app (built from ${{ github.sha }}).
+            Download the .apk below on your phone and open it to install (allow "install unknown apps" for your browser).
+          files: mobile/dist/*.apk

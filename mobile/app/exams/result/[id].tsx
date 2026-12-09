@@ -1,89 +1,107 @@
-import { useEffect } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, ActivityIndicator } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Text, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
-import apiClient from '../../../lib/apiClient';
+import { Bot, Lock, RotateCcw } from 'lucide-react-native';
+import { api } from '../../../lib/api';
+import { brand, mono, useTheme } from '../../../lib/theme';
+import { Badge, Button, Card, ErrorBox, H2, Header, Loading, Markdown, P, Progress, Row, Screen, SectionTitle } from '../../../components/ui';
 
-export default function ExamResultScreen() {
-  const { id } = useLocalSearchParams();
+export default function Result() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const t = useTheme();
   const router = useRouter();
-
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['exam_status', id],
-    queryFn: async () => {
-      const response = await apiClient.get(`/exam-attempt/${id}/status/`);
-      return response.data;
-    },
-    // Poll every 5 seconds if status is still 'submitted' (grading in progress)
-    refetchInterval: (query) => {
-      if (query.state.data?.status === 'submitted') {
-        return 5000;
-      }
-      return false;
-    }
+  const q = useQuery({
+    queryKey: ['result', id], queryFn: () => api.get(`/attempts/${id}/result/`),
+    refetchInterval: (query) => (query.state.data?.status === 'grading' || query.state.data?.status === 'submitted' ? 4000 : false),
   });
-
-  if (isLoading) {
-    return (
-      <SafeAreaView className="flex-1 bg-brand-slate justify-center items-center">
-        <ActivityIndicator size="large" color="#14B8A6" />
-      </SafeAreaView>
-    );
-  }
-
-  if (isError || !data) {
-    return (
-      <SafeAreaView className="flex-1 bg-brand-slate justify-center items-center">
-        <Text className="text-red-400">Failed to load result.</Text>
-        <TouchableOpacity onPress={() => router.back()} className="mt-4 bg-brand-blue px-4 py-2 rounded-lg">
-          <Text className="text-white">Go Back</Text>
-        </TouchableOpacity>
-      </SafeAreaView>
-    );
-  }
-
-  const isGrading = data.status === 'submitted';
+  const r = q.data;
 
   return (
-    <SafeAreaView className="flex-1 bg-brand-slate" edges={['top']}>
-      <ScrollView className="flex-1 px-4 py-8">
-        
-        {isGrading ? (
-          <View className="items-center justify-center mt-12 mb-10">
-            <ActivityIndicator size="large" color="#2563EB" className="mb-6" />
-            <Text className="text-white text-2xl font-bold mb-2 text-center">AI is grading your exam...</Text>
-            <Text className="text-gray-400 text-center px-4">
-              Our AI models are carefully evaluating your answers. This usually takes less than a minute.
-            </Text>
-          </View>
-        ) : (
-          <View className="items-center justify-center mt-6 mb-8">
-            <View className="w-32 h-32 rounded-full border-4 border-brand-teal items-center justify-center mb-4">
-              <Text className="text-white text-4xl font-bold">{data.score}%</Text>
-            </View>
-            <Text className="text-white text-2xl font-bold mb-1 text-center">Exam Graded!</Text>
-            <Text className="text-brand-teal text-lg font-medium capitalize">
-              Status: {data.status.replace('_', ' ')}
-            </Text>
-          </View>
+    <Screen padded={false}>
+      <Header title="Result" subtitle={r?.exam?.title} back />
+      <View style={{ padding: 16 }}>
+        {q.isLoading && <Loading label="Marking your paper…" />}
+        {q.error && <ErrorBox error={q.error} onRetry={() => q.refetch()} />}
+        {r?.status === 'grading' && <Loading label="Marking written and code answers…" />}
+        {r?.hidden && (
+          <Card style={{ alignItems: 'center', padding: 24 }}>
+            <Lock color={brand.blue} size={30} />
+            <H2 style={{ marginTop: 10, textAlign: 'center' }}>Submitted — results not released yet</H2>
+            <P muted style={{ textAlign: 'center', marginTop: 6 }}>You'll get a notification as soon as your instructor releases them.</P>
+          </Card>
         )}
+        {r && r.hidden === false && (
+          <>
+            <Card style={{ backgroundColor: brand.navy, borderColor: brand.navy, alignItems: 'center', paddingVertical: 22 }}>
+              <View style={{ width: 120, height: 120, borderRadius: 60, borderWidth: 10, borderColor: r.passed ? '#22c55e' : '#f87171', alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ color: '#fff', fontSize: 30, fontWeight: '800' }}>{Math.round(r.percentage)}%</Text>
+                <Text style={{ color: '#94a3b8', fontSize: 12 }}>{r.score} / {r.exam.total_marks}</Text>
+              </View>
+              <Row style={{ marginTop: 14 }} gap={6}>
+                <Badge text={r.passed ? '🏆 Passed' : 'Not yet passed'} tone={r.passed ? 'green' : 'red'} />
+                {r.auto_submitted && <Badge text="Auto-submitted" tone="amber" />}
+              </Row>
+              <Text style={{ color: '#cbd5e1', marginTop: 10, textAlign: 'center' }}>
+                Attempt {r.attempt_number}{r.time_taken_minutes != null ? ` · ${r.time_taken_minutes} min` : ''}{r.rank ? ` · #${r.rank} of ${r.cohort} in class` : ''}
+              </Text>
+            </Card>
 
-        {!isGrading && data.feedback && (
-          <View className="bg-white/5 p-5 rounded-2xl border border-white/10 mb-8">
-            <Text className="text-white font-bold text-lg mb-3">AI Feedback</Text>
-            <Text className="text-gray-300 leading-6">{data.feedback}</Text>
-          </View>
+            <Row style={{ marginTop: 12 }}>
+              {r.can_retake && <Button title="Try again" icon={<RotateCcw color="#fff" size={16} />} onPress={() => router.replace(`/exams/${r.exam.id}`)} style={{ flex: 1 }} />}
+              <Button title="Revise with AI" kind="secondary" icon={<Bot color={t.ink} size={16} />} onPress={() => router.push({ pathname: '/tutor', params: { topic: r.exam.title } })} style={{ flex: 1 }} />
+            </Row>
+
+            {!!r.topics?.length && (
+              <>
+                <SectionTitle title="Strengths & gaps" />
+                <Card>
+                  {r.topics.map((tp: any) => (
+                    <View key={tp.topic} style={{ marginBottom: 10 }}>
+                      <Row style={{ justifyContent: 'space-between', marginBottom: 4 }}><P style={{ flex: 1 }} numberOfLines={1}>{tp.topic}</P><Text style={{ color: t.ink, fontWeight: '800' }}>{tp.pct}%</Text></Row>
+                      <Progress value={tp.pct} color={tp.pct < 50 ? brand.red : tp.pct < 75 ? brand.amber : brand.green} />
+                    </View>
+                  ))}
+                </Card>
+              </>
+            )}
+
+            <SectionTitle title="Question by question" />
+            {!r.reveal && <P muted style={{ marginBottom: 8, fontSize: 12 }}>Correct answers are hidden by your instructor.</P>}
+            {r.questions.map((x: any) => (
+              <Card key={x.number} style={{ marginBottom: 10, borderLeftWidth: 4, borderLeftColor: x.unanswered ? t.muted : x.is_correct ? brand.green : x.partial ? brand.amber : brand.red }}>
+                <Row style={{ justifyContent: 'space-between', marginBottom: 6 }}>
+                  <Row gap={6}><Text style={{ color: t.ink, fontWeight: '800' }}>Q{x.number}</Text><Badge text={x.type_label} /></Row>
+                  <Text style={{ color: t.ink, fontWeight: '800' }}>{x.earned} / {x.marks}</Text>
+                </Row>
+                <Markdown text={x.text} />
+                <View style={{ backgroundColor: t.surface2, borderRadius: 10, padding: 10, marginTop: 4 }}>
+                  <Text style={{ color: t.muted, fontSize: 11, fontWeight: '800' }}>YOUR ANSWER</Text>
+                  {x.unanswered ? <P muted>Not answered</P> : x.type === 'code' ? <Text style={{ color: t.ink, fontFamily: mono, fontSize: 12 }}>{x.given}</Text> : <Markdown text={x.given} />}
+                </View>
+                {r.reveal && !!x.correct && (
+                  <View style={{ backgroundColor: t.greenSoft, borderRadius: 10, padding: 10, marginTop: 6 }}>
+                    <Text style={{ color: brand.green, fontSize: 11, fontWeight: '800' }}>{['essay', 'short_answer', 'code'].includes(x.type) ? 'MODEL ANSWER' : 'CORRECT ANSWER'}</Text>
+                    {x.type === 'code' ? <Text style={{ color: t.ink, fontFamily: mono, fontSize: 12 }}>{x.correct}</Text> : <Markdown text={x.correct} />}
+                  </View>
+                )}
+                {!!x.tests?.length && x.tests.map((ts: any, i: number) => (
+                  <Text key={i} style={{ color: ts.passed ? brand.green : brand.red, fontFamily: mono, fontSize: 12, marginTop: 4 }}>
+                    {ts.passed ? '✔' : '✘'} Example {i + 1}{!ts.passed && ts.expected ? ` — expected ${ts.expected.slice(0, 40)}, got ${(ts.actual || '(none)').slice(0, 40)}` : ''}
+                  </Text>
+                ))}
+                {!!x.hidden_tests?.length && <P muted style={{ fontSize: 12, marginTop: 4 }}>Hidden tests: {x.hidden_tests.map((p: boolean) => (p ? '✔' : '✘')).join(' ')}</P>}
+                {!!x.feedback && (
+                  <View style={{ backgroundColor: t.blueSoft, borderRadius: 10, padding: 10, marginTop: 6 }}>
+                    <Text style={{ color: brand.blue, fontSize: 11, fontWeight: '800', marginBottom: 2 }}>AI FEEDBACK</Text>
+                    <Markdown text={x.feedback} />
+                  </View>
+                )}
+                {!!x.explanation && <View style={{ marginTop: 6 }}><Markdown text={`**Explanation:** ${x.explanation}`} /></View>}
+              </Card>
+            ))}
+          </>
         )}
-
-        <TouchableOpacity 
-          className="bg-brand-slate border border-white/20 p-4 rounded-xl items-center mt-4"
-          onPress={() => router.push('/(tabs)/dashboard')}
-        >
-          <Text className="text-white font-bold text-lg">Back to Dashboard</Text>
-        </TouchableOpacity>
-
-      </ScrollView>
-    </SafeAreaView>
+      </View>
+    </Screen>
   );
 }
