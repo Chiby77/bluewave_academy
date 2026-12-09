@@ -468,6 +468,10 @@ try:
             "task": "siteapp.tasks.refresh_dashboard_stats",
             "schedule": 300,  # every 5 minutes
         },
+        "expire-overdue-exam-attempts": {
+            "task": "siteapp.tasks.expire_overdue_exam_attempts",
+            "schedule": 120,  # every 2 minutes
+        },
     }
 except ImportError:
     HAS_CELERY = False

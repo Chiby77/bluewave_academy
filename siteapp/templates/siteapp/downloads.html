@@ -1,560 +1,156 @@
-{% load static %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Downloads - Bluewave Academy</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-    <link rel="stylesheet" href="{% static 'css/unified-styles.css' %}">
-    <link rel="stylesheet" href="{% static 'css/downloads-redesign.css' %}">
-</head>
-<body>
-    <nav class="navbar">
-        <div class="nav-container">
-            <div class="logo">
-                <img src="{% static 'images/logo.svg' %}" alt="Bluewave Academy">
-                <span>Bluewave Academy</span>
-            </div>
-            <ul class="nav-links">
-                <li><a href="{% url 'siteapp:home' %}">Home</a></li>
-                <li><a href="{% url 'siteapp:about' %}">About</a></li>
-                <li><a href="{% url 'siteapp:downloads' %}" class="active">Downloads</a></li>
-                <li><a href="{% url 'siteapp:blog' %}">Blog</a></li>
-                <li><a href="{% url 'siteapp:contact' %}">Contact</a></li>
-                <li><a href="{% url 'siteapp:login' %}" class="btn-nav">Student Portal</a></li>
-            </ul>
-            <div class="mobile-menu"><i class="fa-solid fa-bars"></i></div>
-        </div>
-    </nav>
+{% extends base_template %}
+{% block title %}Downloads — Past papers, notes &amp; books · Bluewave Academy{% endblock %}
+{% block meta_description %}Free Computer Science past papers, marking schemes, revision notes and programming books for ZIMSEC and Cambridge O &amp; A-Level students.{% endblock %}
+{% block nav_downloads %}active{% endblock %}
+{% block page_title %}Downloads{% endblock %}
+{% block page_subtitle %}Past papers, notes, books and practicals{% endblock %}
+{% block extra_css %}
+<style>
+  .dl-head { background:var(--bw-grad-deep); color:#fff; border-radius:var(--bw-radius-lg); padding:1.6rem; margin-bottom:1.25rem; }
+  .bw-public .dl-head { border-radius:0; margin:0; padding:3rem 0 2.2rem; }
+  .dl-head .bw-search .bw-input { background:rgba(255,255,255,.95); border:0; height:48px; font-size:1rem; }
+  .dl-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:1rem; }
+  .dl-item { padding:1rem; display:flex; flex-direction:column; gap:.6rem; height:100%; box-sizing:border-box; }
+  .dl-icon { width:44px; height:52px; border-radius:8px; display:grid; place-items:center; font-weight:800; font-size:.68rem; color:#fff; position:relative; flex-shrink:0; }
+  .dl-icon.pdf { background:#dc2626; } .dl-icon.doc, .dl-icon.docx { background:#2563eb; } .dl-icon.ppt, .dl-icon.pptx { background:#ea580c; }
+  .dl-icon.zip { background:#7c3aed; } .dl-icon.other { background:#475569; } .dl-icon.xls, .dl-icon.xlsx, .dl-icon.csv { background:#16a34a; }
+  .dl-item h3 { font-size:.95rem; margin:0; line-height:1.35; }
+  .dl-actions { margin-top:auto; display:flex; gap:.4rem; }
+  .dl-cats { display:flex; gap:.4rem; overflow-x:auto; padding-bottom:.3rem; }
+  .dl-cats .bw-chip { flex-shrink:0; }
+  .dl-preview { position:fixed; inset:0; background:rgba(2,6,23,.75); z-index:200; display:grid; place-items:center; padding:1rem; }
+  .dl-preview[hidden] { display:none; }
+  .dl-preview-card { width:min(1000px,100%); height:min(90vh,1200px); background:var(--bw-surface); border-radius:16px; overflow:hidden; display:flex; flex-direction:column; }
+  .dl-preview iframe { flex:1; border:0; width:100%; }
+  .math-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:.6rem; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="dl-head">
+  <div class="{% if not request.user.is_authenticated %}bw-container{% endif %}">
+    <span class="bw-eyebrow" style="color:#67e8f9;">Downloads centre</span>
+    <h1 class="bw-h2 bw-mt-1" style="color:#fff;">{{ total }} papers, notes &amp; books</h1>
+    <p style="color:#cbd5e1;margin:.3rem 0 1rem;">{{ total_downloads }} downloads so far. Search by topic, year or paper.</p>
+    <form method="get" class="bw-row-wrap">
+      <div class="bw-search" style="flex:1;min-width:240px;"><i class="fa-solid fa-magnifying-glass"></i><input class="bw-input" name="q" value="{{ filters.q }}" placeholder="e.g. 2023 paper 2, normalisation, VB.NET"></div>
+      <select class="bw-select" name="level" style="width:auto;height:48px;"><option value="">Any level</option>{% for v, l in levels %}<option value="{{ v }}" {% if filters.level == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+      <select class="bw-select" name="year" style="width:auto;height:48px;"><option value="">Any year</option>{% for y in years %}<option value="{{ y }}" {% if filters.year == y|stringformat:"s" %}selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+      <input type="hidden" name="category" value="{{ filters.category }}">
+      <button class="bw-btn bw-btn-grad" style="height:48px;" type="submit">Search</button>
+    </form>
+  </div>
+</div>
 
-    <!-- Hero -->
-    <header class="dl-hero">
-        <div class="dl-hero-bg"></div>
-        <div class="dl-hero-content">
-            <div class="dl-hero-badge"><i class="fa-solid fa-book-open-reader"></i> Knowledge Base</div>
-            <h1>Study Resources</h1>
-            <p>Programming books, ZIMSEC papers, CS fundamentals — all in one place.</p>
-            <div class="dl-filter-tabs">
-                <button class="filter-tab active" data-filter="all">All Resources</button>
-                <button class="filter-tab" data-filter="books">Books</button>
-                <button class="filter-tab" data-filter="papers">Exam Papers</button>
-                <button class="filter-tab" data-filter="notes">Study Notes</button>
-                <button class="filter-tab" data-filter="special">
-                    <i class="fa-solid fa-star"></i> Premium Papers
-                </button>
-            </div>
-        </div>
-    </header>
+<div class="{% if not request.user.is_authenticated %}bw-container bw-section-tight{% endif %}">
+  <div class="dl-cats bw-mb-2">
+    <a class="bw-chip {% if not filters.category %}is-active{% endif %}" href="?q={{ filters.q|urlencode }}">All</a>
+    {% for k, label, n in categories %}{% if n %}<a class="bw-chip {% if filters.category == k %}is-active{% endif %}" href="?category={{ k }}&q={{ filters.q|urlencode }}">{{ label }} <span class="bw-muted">{{ n }}</span></a>{% endif %}{% endfor %}
+    {% if request.user.is_staff %}<a class="bw-chip" href="{% url 'siteapp:admin_downloads' %}" style="margin-left:auto;"><i class="fa-solid fa-upload"></i> Upload files</a>{% endif %}
+  </div>
 
-    <!-- Access Banner (for logged-out users) -->
-    {% if not user.is_authenticated %}
-    <div class="access-banner">
-        <div class="container">
-            <div class="access-banner-inner">
-                <i class="fa-solid fa-lock-open"></i>
-                <div>
-                    <strong>Unlock Premium Papers</strong>
-                    <span>Log in to access special ZIMSEC exam papers and model solutions.</span>
-                </div>
-                <a href="{% url 'siteapp:login' %}" class="access-btn">Sign In <i class="fa-solid fa-arrow-right"></i></a>
-            </div>
-        </div>
+  {% if papers %}
+  <h2 class="bw-h3 bw-mb-1 bw-mt-2"><i class="fa-solid fa-star" style="color:var(--bw-amber);"></i> ZIMSEC examination papers</h2>
+  <div class="dl-grid bw-mb-3">
+    {% for paper in papers %}
+    <div class="bw-card dl-item">
+      <div class="bw-row" style="align-items:flex-start;"><span class="dl-icon pdf">PDF</span>
+        <div style="min-width:0;"><div class="bw-row-wrap" style="gap:.3rem;"><span class="bw-badge bw-badge-amber">{{ paper.get_category_display }}</span>{% if paper.year %}<span class="bw-badge">{{ paper.year }}</span>{% endif %}{% if not paper.is_public %}<span class="bw-badge"><i class="fa-solid fa-lock"></i> Members</span>{% endif %}</div>
+        <h3 class="bw-mt-1">{{ paper.title }}{% if paper.paper_number %} · {{ paper.paper_number }}{% endif %}</h3></div></div>
+      {% if paper.description %}<p class="bw-text-sm bw-muted bw-mb-0">{{ paper.description|truncatechars:110 }}</p>{% endif %}
+      <div class="dl-actions">
+        {% if paper.is_public or request.user.is_authenticated %}
+        <a class="bw-btn bw-btn-sm bw-btn-primary" href="{% url 'siteapp:special_paper_download' paper.id %}"><i class="fa-solid fa-download"></i> Download</a>
+        {% else %}
+        <a class="bw-btn bw-btn-sm" href="{% url 'siteapp:login' %}?next={{ request.path|urlencode }}"><i class="fa-solid fa-lock"></i> Sign in to download</a>
+        {% endif %}
+      </div>
     </div>
-    {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
 
-    <main class="dl-main">
-        <div class="container">
-
-            <!-- ===== SECTION: Python Books ===== -->
-            <section class="dl-section" data-category="books">
-                <div class="dl-section-header">
-                    <div class="dl-section-icon"><i class="fa-brands fa-python"></i></div>
-                    <div>
-                        <h2>Python Programming Books</h2>
-                        <p>Master Python with comprehensive guides and practical examples</p>
-                    </div>
-                </div>
-                <div class="dl-grid">
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge pdf">PDF</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-pdf"></i></div>
-                        </div>
-                        <h3>Automate the Boring Stuff</h3>
-                        <p>Master Python by building practical projects. Great for beginners.</p>
-                        <a href="https://automatetheboringstuff.com/" target="_blank" class="dl-btn dl-btn-primary">
-                            <i class="fa-solid fa-download"></i> Download
-                        </a>
-                    </div>
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge pdf">PDF</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-pdf"></i></div>
-                        </div>
-                        <h3>Python Crash Course</h3>
-                        <p>A hands-on, project-based introduction to programming.</p>
-                        <a href="#" class="dl-btn dl-btn-primary">
-                            <i class="fa-solid fa-download"></i> Download
-                        </a>
-                    </div>
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge pdf">PDF</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-pdf"></i></div>
-                        </div>
-                        <h3>Python Advanced Concepts</h3>
-                        <p>Deep dive into decorators, generators, and metaclasses.</p>
-                        <a href="#" class="dl-btn dl-btn-primary">
-                            <i class="fa-solid fa-download"></i> Download
-                        </a>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ===== SECTION: VB.NET ===== -->
-            <section class="dl-section" data-category="books">
-                <div class="dl-section-header">
-                    <div class="dl-section-icon"><i class="fa-brands fa-windows"></i></div>
-                    <div>
-                        <h2>Visual Basic (VB.NET)</h2>
-                        <p>Windows Forms development and .NET frameworks</p>
-                    </div>
-                </div>
-                <div class="dl-grid">
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge pdf">PDF</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-pdf"></i></div>
-                        </div>
-                        <h3>Visual Basic 2015/2017</h3>
-                        <p>Comprehensive guide to mastering Windows Forms and .NET logic.</p>
-                        <a href="#" class="dl-btn dl-btn-primary"><i class="fa-solid fa-download"></i> Download</a>
-                    </div>
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge zip">ZIP</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-zipper"></i></div>
-                        </div>
-                        <h3>VB Project Source Codes</h3>
-                        <p>Example projects including database systems and calculators.</p>
-                        <a href="#" class="dl-btn dl-btn-primary"><i class="fa-solid fa-download"></i> Download</a>
-                    </div>
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge pdf">PDF</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-pdf"></i></div>
-                        </div>
-                        <h3>VB.NET Enterprise Patterns</h3>
-                        <p>Design patterns and best practices for enterprise applications.</p>
-                        <a href="#" class="dl-btn dl-btn-primary"><i class="fa-solid fa-download"></i> Download</a>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ===== SECTION: CS Fundamentals ===== -->
-            <section class="dl-section" data-category="books">
-                <div class="dl-section-header">
-                    <div class="dl-section-icon"><i class="fa-solid fa-microchip"></i></div>
-                    <div>
-                        <h2>Computer Science Fundamentals</h2>
-                        <p>Core concepts and theoretical foundations</p>
-                    </div>
-                </div>
-                <div class="dl-grid">
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge pdf">PDF</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-pdf"></i></div>
-                        </div>
-                        <h3>Operating Systems</h3>
-                        <p>Kernels, Process Management, and Memory Management.</p>
-                        <a href="#" class="dl-btn dl-btn-primary"><i class="fa-solid fa-download"></i> Download</a>
-                    </div>
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge pdf">PDF</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-pdf"></i></div>
-                        </div>
-                        <h3>Networking Essentials</h3>
-                        <p>OSI Model, TCP/IP, and Routing Protocols explained.</p>
-                        <a href="#" class="dl-btn dl-btn-primary"><i class="fa-solid fa-download"></i> Download</a>
-                    </div>
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge pdf">PDF</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-pdf"></i></div>
-                        </div>
-                        <h3>Database Systems</h3>
-                        <p>SQL, normalization, queries, and database design principles.</p>
-                        <a href="#" class="dl-btn dl-btn-primary"><i class="fa-solid fa-download"></i> Download</a>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ===== SECTION: Study Notes ===== -->
-            <section class="dl-section" data-category="notes">
-                <div class="dl-section-header">
-                    <div class="dl-section-icon"><i class="fa-solid fa-note-sticky"></i></div>
-                    <div>
-                        <h2>Study Notes &amp; Guides</h2>
-                        <p>Quick reference materials and revision notes</p>
-                    </div>
-                </div>
-                <div class="dl-grid">
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge pdf">PDF</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-pdf"></i></div>
-                        </div>
-                        <h3>Algorithm Handbook</h3>
-                        <p>Common algorithms with pseudo-code and complexity analysis.</p>
-                        <a href="#" class="dl-btn dl-btn-primary"><i class="fa-solid fa-download"></i> Download</a>
-                    </div>
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge pdf">PDF</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-pdf"></i></div>
-                        </div>
-                        <h3>Data Structures Guide</h3>
-                        <p>Arrays, Linked Lists, Trees, Graphs, and Hash Tables explained.</p>
-                        <a href="#" class="dl-btn dl-btn-primary"><i class="fa-solid fa-download"></i> Download</a>
-                    </div>
-                    <div class="dl-card">
-                        <div class="dl-card-top">
-                            <span class="file-badge pdf">PDF</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-file-pdf"></i></div>
-                        </div>
-                        <h3>Quick Revision Notes</h3>
-                        <p>Condensed summaries of all CS topics for quick review.</p>
-                        <a href="#" class="dl-btn dl-btn-primary"><i class="fa-solid fa-download"></i> Download</a>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ===== SECTION: ZIMSEC CS Papers (Public) ===== -->
-            <section class="dl-section" data-category="papers">
-                <div class="dl-section-header">
-                    <div class="dl-section-icon"><i class="fa-solid fa-file-lines"></i></div>
-                    <div>
-                        <h2>ZIMSEC CS Past Papers</h2>
-                        <p>Comprehensive collection of examination questions</p>
-                    </div>
-                </div>
-                <div class="dl-grid">
-                    <div class="dl-card dl-card-paper">
-                        <div class="dl-card-top">
-                            <span class="file-badge paper">Paper 1</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-scroll"></i></div>
-                        </div>
-                        <h3>Theory Examination</h3>
-                        <p>ZIMSEC Paper 1 (Multiple Choice &amp; Structured) collection.</p>
-                        <a href="#" class="dl-btn dl-btn-secondary"><i class="fa-solid fa-folder-open"></i> Access Papers</a>
-                    </div>
-                    <div class="dl-card dl-card-paper">
-                        <div class="dl-card-top">
-                            <span class="file-badge paper">Paper 2</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-code"></i></div>
-                        </div>
-                        <h3>Practical &amp; Programming</h3>
-                        <p>Past practical tasks and programming scenarios for A/O-Level.</p>
-                        <a href="#" class="dl-btn dl-btn-secondary"><i class="fa-solid fa-folder-open"></i> Access Papers</a>
-                    </div>
-                    <div class="dl-card dl-card-paper">
-                        <div class="dl-card-top">
-                            <span class="file-badge solution">Solutions</span>
-                            <div class="dl-card-icon"><i class="fa-solid fa-check-double"></i></div>
-                        </div>
-                        <h3>Model Solutions</h3>
-                        <p>Complete worked solutions and answer schemes for all papers.</p>
-                        <a href="#" class="dl-btn dl-btn-secondary"><i class="fa-solid fa-folder-open"></i> View Solutions</a>
-                    </div>
-                </div>
-            </section>
-
-            <!-- ===== SECTION: Special / Premium Papers (Supabase) ===== -->
-            <section class="dl-section" data-category="special">
-                <div class="dl-section-header">
-                    <div class="dl-section-icon premium"><i class="fa-solid fa-star"></i></div>
-                    <div>
-                        <h2>Premium ZIMSEC Papers</h2>
-                        <p>Exclusive past papers stored securely — login required for locked items</p>
-                    </div>
-                </div>
-
-                {% if special_papers %}
-                    <div class="dl-grid">
-                        {% for paper in special_papers %}
-                        <div class="dl-card {% if not paper.is_public %}dl-card-locked{% endif %}">
-                            <div class="dl-card-top">
-                                <span class="file-badge paper">{{ paper.get_category_display }}</span>
-                                {% if not paper.is_public %}
-                                    <span class="lock-badge">
-                                        {% if user.is_authenticated %}
-                                            <i class="fa-solid fa-lock-open"></i> Unlocked
-                                        {% else %}
-                                            <i class="fa-solid fa-lock"></i> Members Only
-                                        {% endif %}
-                                    </span>
-                                {% else %}
-                                    <span class="lock-badge free"><i class="fa-solid fa-globe"></i> Free</span>
-                                {% endif %}
-                            </div>
-                            <h3>{{ paper.title }}</h3>
-                            <p>{{ paper.description|default:"Premium examination paper." }}</p>
-                            {% if paper.is_public or user.is_authenticated %}
-                                <a href="{% url 'siteapp:special_paper_download' paper.id %}" class="dl-btn dl-btn-premium">
-                                    <i class="fa-solid fa-download"></i> Download PDF
-                                </a>
-                            {% else %}
-                                <a href="{% url 'siteapp:login' %}?next={{ request.path }}" class="dl-btn dl-btn-locked">
-                                    <i class="fa-solid fa-lock"></i> Login to Download
-                                </a>
-                            {% endif %}
-                        </div>
-                        {% endfor %}
-                    </div>
-                {% else %}
-                    <!-- Sample locked cards when no DB entries yet -->
-                    <div class="dl-grid">
-                        <div class="dl-card dl-card-locked">
-                            <div class="dl-card-top">
-                                <span class="file-badge paper">ZIMSEC CS</span>
-                                <span class="lock-badge">
-                                    {% if user.is_authenticated %}
-                                        <i class="fa-solid fa-lock-open"></i> Unlocked
-                                    {% else %}
-                                        <i class="fa-solid fa-lock"></i> Members Only
-                                    {% endif %}
-                                </span>
-                            </div>
-                            <h3>A-Level CS Paper 1 — 2023</h3>
-                            <p>November 2023 Computer Science Theory Paper with full solutions.</p>
-                            {% if user.is_authenticated %}
-                                <a href="#" class="dl-btn dl-btn-premium"><i class="fa-solid fa-download"></i> Download PDF</a>
-                            {% else %}
-                                <a href="{% url 'siteapp:login' %}?next={{ request.path }}" class="dl-btn dl-btn-locked"><i class="fa-solid fa-lock"></i> Login to Download</a>
-                            {% endif %}
-                        </div>
-                        <div class="dl-card dl-card-locked">
-                            <div class="dl-card-top">
-                                <span class="file-badge paper">ZIMSEC CS</span>
-                                <span class="lock-badge">
-                                    {% if user.is_authenticated %}
-                                        <i class="fa-solid fa-lock-open"></i> Unlocked
-                                    {% else %}
-                                        <i class="fa-solid fa-lock"></i> Members Only
-                                    {% endif %}
-                                </span>
-                            </div>
-                            <h3>A-Level CS Paper 2 — 2023</h3>
-                            <p>November 2023 Practical &amp; Programming paper with marking scheme.</p>
-                            {% if user.is_authenticated %}
-                                <a href="#" class="dl-btn dl-btn-premium"><i class="fa-solid fa-download"></i> Download PDF</a>
-                            {% else %}
-                                <a href="{% url 'siteapp:login' %}?next={{ request.path }}" class="dl-btn dl-btn-locked"><i class="fa-solid fa-lock"></i> Login to Download</a>
-                            {% endif %}
-                        </div>
-                        <div class="dl-card">
-                            <div class="dl-card-top">
-                                <span class="file-badge paper">ZIMSEC CS</span>
-                                <span class="lock-badge free"><i class="fa-solid fa-globe"></i> Free</span>
-                            </div>
-                            <h3>O-Level CS Paper 1 — 2022</h3>
-                            <p>June 2022 O-Level Computer Science — free sample paper.</p>
-                            <a href="#" class="dl-btn dl-btn-primary"><i class="fa-solid fa-download"></i> Download PDF</a>
-                        </div>
-                    </div>
-                {% endif %}
-            </section>
-
-            <!-- ===== SECTION: Pure Mathematics (existing links) ===== -->
-            <section class="dl-section" data-category="papers">
-                <div class="dl-section-header">
-                    <div class="dl-section-icon"><i class="fa-solid fa-square-root-variable"></i></div>
-                    <div>
-                        <h2>Pure Mathematics</h2>
-                        <p>ZIMSEC Past Papers — Paper 1 &amp; 2</p>
-                    </div>
-                </div>
-
-                <div class="math-tabs">
-                    <button class="math-tab active" onclick="showMathTab('p1')">Paper 1 — Questions</button>
-                    <button class="math-tab" onclick="showMathTab('p2')">Paper 2 — Questions</button>
-                </div>
-
-                <div id="math-p1" class="math-grid">
-                    {% for item in math_paper1 %}
-                    <a href="{{ item.url }}" target="_blank" class="math-link-card">
-                        <span class="year-badge">{{ item.year }}</span>
-                        <h4>{{ item.label }}</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    {% endfor %}
-                    <!-- Fallback static links -->
-                    <a href="https://drive.google.com/file/d/1YHmibOWEIiJCF11uqlxSVaT2c-R20Cmr/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2020</span><h4>June 2020 Paper 1</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1Yhjkslec6WpYN6uIEATF0nSfDs7aTVaG/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2019</span><h4>November 2019 Paper 1</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1_rCkRX_rFIQ1XpTG0Xjxt8vfKsIbXH9E/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2018</span><h4>November 2018 Paper 1</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1_usEVhmas4M81ZVENMm35FZLAFR2AR8g/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2018</span><h4>June 2018 Paper 1</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1aCbn9Gn8HaLdNt5wlAC1iJu61MsqeqbD/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2017</span><h4>November 2017 Paper 1</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1aBn_1UVk_EFQDMD27SYS30jjxYiZsPMj/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2017</span><h4>June 2017 Paper 1</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1aPAFV8MBumQXRTUIm2NIISRpVSIl1r5D/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2016</span><h4>June 2016 Paper 1</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1aZFdwbT7KtpnkgE--5Aoy6goKNX5g83v/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2016</span><h4>November 2016 Paper 1</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1ax09-aFHvSVQUOXYuldSUORAyjyvXmP/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2015</span><h4>June 2015 Paper 1</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1b0J-NAYHZLDSOFE4P6eYIKqtxb_8D-st/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2015</span><h4>November 2015 Paper 1</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                </div>
-
-                <div id="math-p2" class="math-grid" style="display:none;">
-                    <a href="https://drive.google.com/file/d/1deV205p4XD9BPsqFQUJf7zZZnSUzY6KV/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2020</span><h4>June 2020 Paper 2</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1m87aeU8ZLjJsGjZs4XB2rcvTnUm2KSZ6/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2019</span><h4>June 2019 Paper 2</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1m1yvuTOzSgLwuTG3GOFSKKE25mauEBlz/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2019</span><h4>November 2019 Paper 2</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1Yn1GS831NZT8TT3rrln98umfoOUnvlKI/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2018</span><h4>June 2018 Paper 2</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1XulDRzagE6poBjXy00OpIDxPYtHRY_nc/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2018</span><h4>November 2018 Paper 2</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1VuVX08BNL6ROaX4be-vasBQIchRrovOR/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2017</span><h4>June 2017 Paper 2</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1UtIq3iIPHfLqmcCSmBG0O3IjAxquMU8h/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2017</span><h4>November 2017 Paper 2</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1j0ZJaCqeehVFLRVVQHvrRehBv9bZ2tvr/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2016</span><h4>June 2016 Paper 2</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1j9hSgq2mtkjtTSX7IyC0_alm_5fJVg0j/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2016</span><h4>November 2016 Paper 2</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/1nQP5-PEop5d_s0qJyCU9sUamHZW5g6xP/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2015</span><h4>November 2015 Paper 2</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                    <a href="https://drive.google.com/file/d/10Li9TGVUhzcJ_FtriTkojd2F5bF8AmIr/view?usp=drivesdk" target="_blank" class="math-link-card">
-                        <span class="year-badge">2015</span><h4>June 2015 Paper 2</h4>
-                        <span class="open-btn"><i class="fa-solid fa-arrow-up-right-from-square"></i> Open</span>
-                    </a>
-                </div>
-            </section>
-
+  <h2 class="bw-h3 bw-mb-1">{% if filters.category %}{% for k, label, n in categories %}{% if k == filters.category %}{{ label }}{% endif %}{% endfor %}{% else %}All resources{% endif %}</h2>
+  {% if page %}
+  <div class="dl-grid">
+    {% for r in page %}
+    <div class="bw-card dl-item">
+      <div class="bw-row" style="align-items:flex-start;">
+        <span class="dl-icon {% if r.extension in 'pdf doc docx ppt pptx zip xls xlsx csv' %}{{ r.extension }}{% else %}other{% endif %}">{{ r.extension|upper|default:"FILE" }}</span>
+        <div style="min-width:0;">
+          <div class="bw-row-wrap" style="gap:.3rem;">
+            <span class="bw-badge bw-badge-blue">{{ r.get_category_display }}</span>
+            {% if r.year %}<span class="bw-badge">{{ r.year }}</span>{% endif %}
+            {% if r.level %}<span class="bw-badge">{{ r.get_level_display }}</span>{% endif %}
+            {% if r.featured %}<span class="bw-badge bw-badge-amber"><i class="fa-solid fa-star"></i></span>{% endif %}
+          </div>
+          <h3 class="bw-mt-1">{{ r.title }}</h3>
         </div>
-    </main>
+      </div>
+      {% if r.description %}<p class="bw-text-sm bw-muted bw-mb-0">{{ r.description|truncatechars:110 }}</p>{% endif %}
+      <div class="bw-text-xs bw-muted">{{ r.file_size|default:"" }}{% if r.file_size %} · {% endif %}{{ r.download_count }} download{{ r.download_count|pluralize }}</div>
+      <div class="dl-actions">
+        {% if r.requires_login and not request.user.is_authenticated %}
+        <a class="bw-btn bw-btn-sm" href="{% url 'siteapp:login' %}?next={{ request.path|urlencode }}"><i class="fa-solid fa-lock"></i> Sign in (free)</a>
+        {% else %}
+        <a class="bw-btn bw-btn-sm bw-btn-primary" href="{% url 'siteapp:download_resource' r.id %}"><i class="fa-solid fa-download"></i> Download</a>
+        {% if r.is_pdf %}<button class="bw-btn bw-btn-sm" data-preview="{% url 'siteapp:download_resource' r.id %}?inline=1" data-title="{{ r.title }}"><i class="fa-regular fa-eye"></i> Preview</button>{% endif %}
+        {% endif %}
+      </div>
+    </div>
+    {% empty %}
+    <div class="bw-card bw-empty" style="grid-column:1/-1;"><i class="fa-regular fa-folder-open"></i><h3>No files match</h3><p>Try another search or category.</p></div>
+    {% endfor %}
+  </div>
+  {% if page.has_other_pages %}
+  <div class="bw-row bw-mt-2" style="justify-content:center;">
+    {% if page.has_previous %}<a class="bw-btn bw-btn-sm" href="?page={{ page.previous_page_number }}&category={{ filters.category }}&q={{ filters.q|urlencode }}&level={{ filters.level }}&year={{ filters.year }}">← Previous</a>{% endif %}
+    <span class="bw-text-sm bw-muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a class="bw-btn bw-btn-sm" href="?page={{ page.next_page_number }}&category={{ filters.category }}&q={{ filters.q|urlencode }}&level={{ filters.level }}&year={{ filters.year }}">Next →</a>{% endif %}
+  </div>
+  {% endif %}
+  {% endif %}
 
-    <footer class="footer">
-        <div class="footer-content">
-            <div class="footer-section">
-                <div class="footer-logo">
-                    <img src="{% static 'images/logo.svg' %}" alt="Bluewave Academy">
-                    <h3>Bluewave Academy</h3>
-                </div>
-                <p>Your premier source for quality Computer Science educational resources.</p>
-            </div>
-            <div class="footer-section">
-                <h4>Quick Links</h4>
-                <ul>
-                    <li><a href="{% url 'siteapp:home' %}"><i class="fa-solid fa-house fa-xs"></i> Home</a></li>
-                    <li><a href="{% url 'siteapp:about' %}"><i class="fa-solid fa-circle-info fa-xs"></i> About</a></li>
-                    <li><a href="{% url 'siteapp:blog' %}"><i class="fa-solid fa-newspaper fa-xs"></i> Blog</a></li>
-                    <li><a href="{% url 'siteapp:contact' %}"><i class="fa-solid fa-headset fa-xs"></i> Contact</a></li>
-                </ul>
-            </div>
-            <div class="footer-section">
-                <h4>Resources</h4>
-                <ul>
-                    <li><a href="{% url 'siteapp:downloads' %}"><i class="fa-solid fa-download fa-xs"></i> Downloads</a></li>
-                    <li><a href="{% url 'siteapp:portal' %}"><i class="fa-solid fa-clipboard-list fa-xs"></i> Exams Portal</a></li>
-                </ul>
-            </div>
-            <div class="footer-section">
-                <h4>Legal</h4>
-                <ul>
-                    <li><a href="{% url 'siteapp:terms_of_service' %}"><i class="fa-solid fa-file-contract fa-xs"></i> Terms of Service</a></li>
-                    <li><a href="{% url 'siteapp:privacy_policy' %}"><i class="fa-solid fa-shield-halved fa-xs"></i> Privacy Policy</a></li>
-                </ul>
-            </div>
-        </div>
-        <div class="footer-bottom">
-            <p>&copy; 2026 Bluewave Academy. All rights reserved.</p>
-            <div class="social-links">
-                <a href="#" title="Facebook"><i class="fa-brands fa-facebook-f"></i></a>
-                <a href="#" title="Twitter/X"><i class="fa-brands fa-x-twitter"></i></a>
-                <a href="#" title="LinkedIn"><i class="fa-brands fa-linkedin-in"></i></a>
-            </div>
-        </div>
-    </footer>
+  {% if not filters.category and not filters.q %}
+  <div class="bw-grid bw-grid-2 bw-mt-3">
+    <div class="bw-card bw-card-pad">
+      <h2 class="bw-h3 bw-mb-1"><i class="fa-solid fa-square-root-variable" style="color:var(--bw-violet);"></i> Pure Mathematics past papers</h2>
+      <div class="bw-row-wrap bw-mb-1"><button class="bw-chip is-active" data-math="p1">Paper 1</button><button class="bw-chip" data-math="p2">Paper 2</button></div>
+      <div class="math-grid" id="math-p1">{% for m in math_paper1 %}<a class="bw-btn bw-btn-sm" href="{{ m.url }}" target="_blank" rel="noopener">{{ m.label }} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:.65rem;"></i></a>{% endfor %}</div>
+      <div class="math-grid" id="math-p2" hidden>{% for m in math_paper2 %}<a class="bw-btn bw-btn-sm" href="{{ m.url }}" target="_blank" rel="noopener">{{ m.label }} <i class="fa-solid fa-arrow-up-right-from-square" style="font-size:.65rem;"></i></a>{% endfor %}</div>
+    </div>
+    <div class="bw-card bw-card-pad">
+      <h2 class="bw-h3 bw-mb-1"><i class="fa-solid fa-book-open" style="color:var(--bw-teal);"></i> Free learning links</h2>
+      {% for l in free_links %}<a href="{{ l.url }}" target="_blank" rel="noopener" style="display:block;padding:.5rem 0;text-decoration:none;"><strong>{{ l.title }}</strong><div class="bw-text-sm bw-muted">{{ l.note }}</div></a>{% endfor %}
+      <a href="{% url 'siteapp:ide' %}" style="display:block;padding:.5rem 0;text-decoration:none;"><strong>Bluewave Code IDE</strong><div class="bw-text-sm bw-muted">Practise the code from your notes in 30+ languages.</div></a>
+    </div>
+  </div>
+  {% endif %}
+</div>
 
-    <script src="{% static 'js/nav.js' %}"></script>
-    <script>
-        // Filter tabs
-        document.querySelectorAll('.filter-tab').forEach(tab => {
-            tab.addEventListener('click', () => {
-                document.querySelectorAll('.filter-tab').forEach(t => t.classList.remove('active'));
-                tab.classList.add('active');
-                const filter = tab.dataset.filter;
-                document.querySelectorAll('.dl-section').forEach(section => {
-                    if (filter === 'all' || section.dataset.category === filter) {
-                        section.style.display = '';
-                    } else {
-                        section.style.display = 'none';
-                    }
-                });
-            });
-        });
-
-        // Math tabs
-        function showMathTab(tab) {
-            document.querySelectorAll('.math-tab').forEach(t => t.classList.remove('active'));
-            document.getElementById('math-p1').style.display = tab === 'p1' ? '' : 'none';
-            document.getElementById('math-p2').style.display = tab === 'p2' ? '' : 'none';
-            event.target.classList.add('active');
-        }
-    </script>
-
-{% include 'siteapp/zuri_widget.html' %}
-</body>
-</html>
+<div class="dl-preview" id="dlPreview" hidden>
+  <div class="dl-preview-card">
+    <div class="bw-between" style="padding:.7rem 1rem;border-bottom:1px solid var(--bw-line);"><strong id="dlPreviewTitle" class="bw-truncate"></strong><button class="bw-btn bw-btn-sm" id="dlPreviewClose"><i class="fa-solid fa-xmark"></i> Close</button></div>
+    <iframe id="dlPreviewFrame" title="PDF preview"></iframe>
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {
+  var box = document.getElementById('dlPreview'), frame = document.getElementById('dlPreviewFrame');
+  document.querySelectorAll('[data-preview]').forEach(function (b) {
+    b.onclick = function () { frame.src = b.dataset.preview; document.getElementById('dlPreviewTitle').textContent = b.dataset.title; box.hidden = false; };
+  });
+  function close() { box.hidden = true; frame.src = 'about:blank'; }
+  document.getElementById('dlPreviewClose').onclick = close;
+  box.addEventListener('click', function (e) { if (e.target === box) close(); });
+  document.querySelectorAll('[data-math]').forEach(function (b) {
+    b.onclick = function () {
+      document.querySelectorAll('[data-math]').forEach(function (x) { x.classList.toggle('is-active', x === b); });
+      document.getElementById('math-p1').hidden = b.dataset.math !== 'p1';
+      document.getElementById('math-p2').hidden = b.dataset.math !== 'p2';
+    };
+  });
+})();
+</script>
+{% endblock %}

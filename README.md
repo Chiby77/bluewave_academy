@@ -1,5 +1,7 @@
 # 🌊 Bluewave Academy: The Technical Developer Book
 
+> **v3 platform rework (Dec 2026):** new exam engine, live classes & private lessons, 34-language online IDE, AI Diagram Studio, community, AI tutor page and downloads centre. See [docs/V3_PLATFORM.md](docs/V3_PLATFORM.md) for architecture and Railway configuration.
+
 Welcome to the **Bluewave Academy Developer Book**. This document serves as the comprehensive technical foundation, architectural deep-dive, and future roadmap for the Bluewave Academy ecosystem. It covers the entire Web System, the Mobile Application (APK), AI integrations, extensive testing results, and the strategic vision for the next 24 months.
 
 ---

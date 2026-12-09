@@ -1,0 +1,62 @@
+{# v3 exam engine settings — shared by create_exam.html and edit_exam.html #}
+<div class="card" style="margin-top:16px;">
+  <div class="card-header"><h3><i class="fa-solid fa-shield-halved" style="color:var(--primary);margin-right:8px;"></i>Exam Engine (v3)</h3></div>
+  <div class="card-body">
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Assessment type</label>
+        <select name="exam_type" class="form-control">
+          {% for val, label in exam_types %}<option value="{{ val }}" {% if exam.exam_type == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Attempts allowed <small>(0 = unlimited)</small></label>
+        <input type="number" name="max_attempts" min="0" max="50" class="form-control" value="{% if exam %}{{ exam.max_attempts }}{% else %}2{% endif %}">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Random question pool <small>(0 = all questions)</small></label>
+        <input type="number" name="question_pool_size" min="0" class="form-control" value="{{ exam.question_pool_size|default:0 }}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Negative marking % <small>(wrong objective answers)</small></label>
+        <input type="number" name="negative_marking_pct" min="0" max="100" class="form-control" value="{{ exam.negative_marking_pct|default:0 }}">
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Access code <small>(optional)</small></label>
+        <input type="text" name="access_code" maxlength="40" class="form-control" value="{{ exam.access_code|default:'' }}" placeholder="e.g. CS-PAPER2">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Restrict to classroom</label>
+        <select name="classroom" class="form-control">
+          <option value="">Everyone</option>
+          {% for c in classrooms %}<option value="{{ c.id }}" {% if exam.classroom_id == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}
+        </select>
+      </div>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Release results</label>
+        <select name="results_visibility" class="form-control">
+          {% for val, label in results_choices %}<option value="{{ val }}" {% if exam.results_visibility == val %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Auto-submit after N tab switches <small>(0 = warn only)</small></label>
+        <input type="number" name="max_tab_switches" min="0" max="50" class="form-control" value="{{ exam.max_tab_switches|default:0 }}">
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Start-screen instructions</label>
+      <textarea name="instructions" rows="3" class="form-control" placeholder="Rules, allowed materials, how marks are awarded…">{{ exam.instructions|default:'' }}</textarea>
+    </div>
+    <input type="hidden" name="v3_settings" value="1">
+    <div class="check-group"><input type="checkbox" name="track_tab_switches" id="v3_tabs" {% if not exam or exam.track_tab_switches %}checked{% endif %}><label for="v3_tabs">Proctoring: log tab switches / focus loss</label></div>
+    <div class="check-group"><input type="checkbox" name="require_fullscreen" id="v3_fs" {% if exam.require_fullscreen %}checked{% endif %}><label for="v3_fs">Require full-screen mode</label></div>
+    <div class="check-group"><input type="checkbox" name="allow_back_navigation" id="v3_back" {% if not exam or exam.allow_back_navigation %}checked{% endif %}><label for="v3_back">Allow going back to earlier questions</label></div>
+    <div class="check-group"><input type="checkbox" name="one_question_per_page" id="v3_one" {% if exam.one_question_per_page %}checked{% endif %}><label for="v3_one">One question per screen</label></div>
+  </div>
+</div>

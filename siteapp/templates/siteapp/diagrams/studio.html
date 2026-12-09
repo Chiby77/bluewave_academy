@@ -1,0 +1,97 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AI Diagram Studio — ERDs, flowcharts &amp; UML from a prompt · Bluewave Academy</title>
+  <meta name="description" content="Describe a system and get a correct ERD, flowchart, DFD, UML class or sequence diagram drawn to scale. Edit, export SVG/PNG and share.">
+  <script>try{var t=localStorage.getItem('bw-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="{% static 'v3/bw.css' %}">
+  <link rel="stylesheet" href="{% static 'v3/diagrams.css' %}">
+</head>
+<body class="bw-body dg-body">
+<div id="bw-toasts"></div>
+<div hidden>{% csrf_token %}</div>
+<header class="dg-top">
+  <a class="dg-brand" href="{% if request.user.is_authenticated %}{% url 'siteapp:dashboard' %}{% else %}{% url 'siteapp:home' %}{% endif %}">
+    <span class="bw-brand-mark" style="width:32px;height:32px;border-radius:9px;font-size:.9rem;"><i class="fa-solid fa-diagram-project"></i></span>
+    <span class="bw-hide-sm"><strong>Diagram Studio</strong> <span class="bw-badge bw-badge-blue">AI</span></span>
+  </a>
+  <input class="dg-title" id="dgTitle" value="Untitled diagram" maxlength="150" aria-label="Title">
+  <div style="flex:1"></div>
+  <button class="bw-btn bw-btn-sm" id="btnSave"><i class="fa-regular fa-floppy-disk"></i><span class="bw-hide-sm"> Save</span></button>
+  <button class="bw-btn bw-btn-sm" id="btnShare"><i class="fa-solid fa-share-nodes"></i><span class="bw-hide-sm"> Share</span></button>
+  <div class="bw-dd" data-bw-dd="export">
+    <button class="bw-btn bw-btn-sm bw-btn-primary" data-bw-dd-trigger><i class="fa-solid fa-download"></i><span class="bw-hide-sm"> Export</span></button>
+    <div class="bw-dd-menu">
+      <button data-export="svg"><i class="fa-regular fa-file-code"></i> SVG (vector, any size)</button>
+      <button data-export="png2"><i class="fa-regular fa-image"></i> PNG · 2× (slides, docs)</button>
+      <button data-export="png4"><i class="fa-regular fa-image"></i> PNG · 4× (print / A3)</button>
+      <button data-export="mmd"><i class="fa-solid fa-code"></i> Mermaid source (.mmd)</button>
+      <button data-export="copy"><i class="fa-regular fa-copy"></i> Copy source</button>
+    </div>
+  </div>
+  <button class="bw-btn bw-btn-sm bw-btn-ghost bw-icon-btn" data-theme-toggle title="Dark mode"><i class="fa-solid fa-moon" data-theme-icon></i></button>
+</header>
+
+<div class="dg-main">
+  <aside class="dg-left">
+    <div class="dg-section">
+      <label class="bw-label">1. Diagram type</label>
+      <div class="dg-types" id="dgTypes"></div>
+    </div>
+    <div class="dg-section">
+      <label class="bw-label" for="dgPrompt">2. Describe it</label>
+      <textarea class="bw-textarea" id="dgPrompt" rows="7" placeholder="e.g. A school library: members borrow many books, each book has one author and belongs to a category. Track loans with due dates and fines."></textarea>
+      <div class="dg-examples" id="dgExamples"></div>
+      <div class="bw-row bw-mt-1">
+        <button class="bw-btn bw-btn-grad bw-w-full" id="btnGen"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate</button>
+        <button class="bw-btn" id="btnRefine" title="Change the current diagram using the prompt"><i class="fa-solid fa-pen-ruler"></i> Refine</button>
+      </div>
+      <p class="bw-help" id="dgEngine">{% if not request.user.is_authenticated %}Signed-out: instant template generator. <a href="{% url 'siteapp:login' %}?next={% url 'siteapp:diagram_studio' %}">Sign in</a> for AI-quality diagrams.{% endif %}</p>
+    </div>
+    <div class="dg-section">
+      <label class="bw-label">3. Style</label>
+      <div class="bw-grid bw-grid-2" style="gap:.5rem;">
+        <select class="bw-select" id="dgTheme"><option value="default">Classic</option><option value="neutral">Exam (B&amp;W)</option><option value="forest">Forest</option><option value="dark">Dark</option><option value="base">Minimal</option></select>
+        <select class="bw-select" id="dgLook"><option value="classic">Clean lines</option><option value="handDrawn">Hand-drawn</option></select>
+        <select class="bw-select" id="dgDir" title="Flowchart direction"><option value="">Auto direction</option><option value="TD">Top → down</option><option value="LR">Left → right</option></select>
+        <select class="bw-select" id="dgCurve"><option value="basis">Curved links</option><option value="linear">Straight links</option><option value="step">Right-angle links</option></select>
+      </div>
+    </div>
+    <div class="dg-section" id="dgMineWrap" hidden>
+      <label class="bw-label">My diagrams</label>
+      <div id="dgMine"></div>
+    </div>
+  </aside>
+
+  <section class="dg-canvas-wrap">
+    <div class="dg-canvas" id="dgCanvas"><div class="dg-placeholder"><i class="fa-solid fa-diagram-project"></i><p>Describe a system on the left and press <b>Generate</b>.<br>ERDs use crow's-foot notation; flowcharts use standard symbols.</p></div></div>
+    <div class="dg-zoom">
+      <button class="bw-btn bw-btn-sm bw-icon-btn" id="zOut" title="Zoom out"><i class="fa-solid fa-minus"></i></button>
+      <span id="zLevel">100%</span>
+      <button class="bw-btn bw-btn-sm bw-icon-btn" id="zIn" title="Zoom in"><i class="fa-solid fa-plus"></i></button>
+      <button class="bw-btn bw-btn-sm" id="zFit" title="Fit to screen"><i class="fa-solid fa-expand"></i> Fit</button>
+      <button class="bw-btn bw-btn-sm" id="z100" title="Actual size">1:1</button>
+    </div>
+    <div class="dg-busy" id="dgBusy" hidden><div class="dg-spin"></div><span>Designing your diagram…</span></div>
+  </section>
+
+  <aside class="dg-right" id="dgRight">
+    <div class="bw-between" style="padding:.6rem .8rem;border-bottom:1px solid var(--bw-line);">
+      <strong class="bw-text-sm"><i class="fa-solid fa-code"></i> Source (Mermaid)</strong>
+      <span class="bw-text-xs bw-muted" id="dgErr"></span>
+    </div>
+    <textarea id="dgSource" class="dg-source" spellcheck="false" placeholder="Diagram source appears here — edit it and the drawing updates live."></textarea>
+  </aside>
+</div>
+
+{{ config|json_script:"dg-config" }}
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
+<script src="{% static 'v3/bw.js' %}"></script>
+<script src="{% static 'v3/diagrams.js' %}"></script>
+</body>
+</html>

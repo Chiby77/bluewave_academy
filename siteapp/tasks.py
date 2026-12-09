@@ -84,3 +84,13 @@ def refresh_dashboard_stats(self=None):
         if HAS_CELERY and self:
             raise self.retry(exc=exc)
 
+
+
+@shared_task
+def expire_overdue_exam_attempts():
+    """Auto-submit and grade exam attempts whose server deadline has passed."""
+    from .exam_engine import expire_overdue_attempts
+    count = expire_overdue_attempts()
+    if count:
+        logger.info("Auto-submitted %s overdue exam attempts", count)
+    return count

@@ -1,198 +1,91 @@
 {% extends "siteapp/student/base_student.html" %}
-{% load static %}
-
 {% block title %}{{ exam.title }} — Bluewave Academy{% endblock %}
 {% block nav_exams %}active{% endblock %}
-{% block page_title %}Exam Details{% endblock %}
-{% block page_subtitle %}Review before you begin{% endblock %}
+{% block page_title %}{{ exam.title }}{% endblock %}
+{% block page_subtitle %}{{ exam.get_exam_type_display }} · {{ exam.get_category_display }}{% endblock %}
 
 {% block content %}
+<div class="bw-split">
+  <div class="bw-stack">
+    <div class="bw-banner">
+      <div class="bw-row-wrap bw-mb-1">
+        <span class="bw-badge bw-badge-blue">{{ exam.get_exam_type_display }}</span>
+        <span class="bw-badge">{{ exam.get_level_display }}</span>
+        {% if exam.is_held %}<span class="bw-badge bw-badge-amber">On hold</span>{% elif exam.is_available %}<span class="bw-badge bw-badge-green"><span class="bw-dot"></span> Open</span>{% else %}<span class="bw-badge bw-badge-red">Closed</span>{% endif %}
+      </div>
+      <h2 class="bw-h2" style="color:#fff;">{{ exam.title }}</h2>
+      {% if exam.description %}<p style="color:#cbd5e1;max-width:70ch;">{{ exam.description|linebreaksbr }}</p>{% endif %}
+      <div class="bw-grid bw-grid-4 bw-mt-2" style="gap:.6rem;">
+        <div style="background:rgba(255,255,255,.08);border-radius:12px;padding:.75rem;"><b style="font-size:1.3rem;">{{ question_count }}</b><div style="font-size:.75rem;color:#94a3b8;">questions</div></div>
+        <div style="background:rgba(255,255,255,.08);border-radius:12px;padding:.75rem;"><b style="font-size:1.3rem;">{% if exam.is_practice %}∞{% else %}{{ exam.duration_minutes }}<small> min</small>{% endif %}</b><div style="font-size:.75rem;color:#94a3b8;">time limit</div></div>
+        <div style="background:rgba(255,255,255,.08);border-radius:12px;padding:.75rem;"><b style="font-size:1.3rem;">{{ exam.total_marks }}</b><div style="font-size:.75rem;color:#94a3b8;">marks · pass {{ exam.passing_marks }}</div></div>
+        <div style="background:rgba(255,255,255,.08);border-radius:12px;padding:.75rem;"><b style="font-size:1.3rem;">{% if info.allowed is None %}∞{% else %}{{ info.remaining }}<small>/{{ info.allowed }}</small>{% endif %}</b><div style="font-size:.75rem;color:#94a3b8;">attempts left</div></div>
+      </div>
+    </div>
 
-<!-- Exam Hero Banner -->
-<div class="exam-hero">
-  <div style="position:relative;z-index:1;">
-    <div class="exam-hero-badge">
-      <i class="fa-solid fa-tag"></i> {{ exam.get_category_display }}
-      &nbsp;&bull;&nbsp;
-      <i class="fa-solid fa-signal"></i> {{ exam.get_level_display }}
+    <div class="bw-card bw-card-pad">
+      <h3 class="bw-h3 bw-mb-2"><i class="fa-solid fa-clipboard-list" style="color:var(--bw-blue-2);"></i> Before you start</h3>
+      {% if exam.instructions %}<div class="bw-prose bw-mb-2" data-md>{{ exam.instructions }}</div>{% endif %}
+      <ul class="bw-text-sm" style="padding-left:1.1rem;line-height:1.9;margin:0;">
+        <li>Answers save automatically — a dropped connection won't lose your work.</li>
+        {% if not exam.is_practice and exam.duration_minutes %}<li>The timer starts when you open the paper and keeps running if you close the tab. Unsubmitted papers are submitted when time runs out{% if exam.end_date %} (or at {{ exam.end_date|date:"j M, H:i" }}, whichever is first){% endif %}.</li>{% endif %}
+        {% if exam.track_tab_switches %}<li>Switching tabs or apps is recorded{% if exam.max_tab_switches %}; after {{ exam.max_tab_switches }} switches your paper is submitted automatically{% endif %}.</li>{% endif %}
+        {% if exam.require_fullscreen %}<li>The paper must be written in full-screen mode.</li>{% endif %}
+        {% if exam.negative_marking_pct %}<li>Negative marking: a wrong objective answer loses {{ exam.negative_marking_pct }}% of its marks. Leaving it blank loses nothing.</li>{% endif %}
+        {% if exam.question_pool_size %}<li>You'll get a random set of {{ question_count }} questions.</li>{% endif %}
+        {% if not exam.allow_back_navigation %}<li>You can't go back to earlier questions once you move on.</li>{% endif %}
+        {% if exam.is_practice %}<li>Practice mode: check each answer as you go. Attempts are unlimited.</li>{% endif %}
+      </ul>
+      {% if type_counts %}
+      <div class="bw-row-wrap bw-mt-2">{% for label, n in type_counts.items %}<span class="bw-badge">{{ n }} × {{ label }}</span>{% endfor %}</div>
+      {% endif %}
     </div>
-    <div class="exam-hero-title">{{ exam.title }}</div>
-    {% if exam.description %}
-    <div style="font-size:13px;color:rgba(255,255,255,.65);max-width:600px;line-height:1.6;margin-bottom:16px;">{{ exam.description|truncatechars:140 }}</div>
-    {% endif %}
-    <div class="exam-hero-meta">
-      <div class="exam-hero-meta-item"><i class="fa-regular fa-clock"></i> {{ exam.duration_minutes }} minutes</div>
-      <div class="exam-hero-meta-item"><i class="fa-solid fa-list-ol"></i> {{ question_count }} questions</div>
-      <div class="exam-hero-meta-item"><i class="fa-solid fa-star"></i> {{ exam.total_marks }} total marks</div>
-      <div class="exam-hero-meta-item"><i class="fa-solid fa-bullseye"></i> Pass: {{ exam.passing_marks }} marks</div>
-    </div>
-    <div class="exam-hero-cta">
-      {% if not attempt %}
-      <a href="{% url 'siteapp:take_exam' exam.id %}" class="btn-hero-start">
-        <i class="fa-solid fa-play"></i> Start Exam Now
-      </a>
-      <a href="{% url 'siteapp:exam_list' %}" class="btn-hero-outline">
-        <i class="fa-solid fa-arrow-left"></i> Back
-      </a>
-      {% elif can_retake and attempt.status in 'submitted,graded' %}
-      <a href="{% url 'siteapp:take_exam' exam.id %}" class="btn-hero-start">
-        <i class="fa-solid fa-rotate-right"></i> Retake Exam
-        <span style="font-size:11px;opacity:.7;margin-left:6px;">Attempt {{ attempt_count|add:1 }} of 2</span>
-      </a>
-      <a href="{% url 'siteapp:exam_results' attempt.id %}" class="btn-hero-outline">
-        <i class="fa-solid fa-chart-bar"></i> View Last Results
-      </a>
+  </div>
+
+  <aside class="bw-stack">
+    <div class="bw-card bw-card-pad">
+      {% if info.in_progress %}
+        <h3 class="bw-h3">You have a paper in progress</h3>
+        <p class="bw-muted bw-text-sm">{% if info.in_progress.deadline %}Time is still running. {% endif %}Pick up exactly where you left off.</p>
+        <a class="bw-btn bw-btn-primary bw-btn-lg bw-btn-block" href="{% url 'siteapp:take_exam' exam.id %}"><i class="fa-solid fa-play"></i> Resume</a>
+      {% elif not info.classroom_ok %}
+        <h3 class="bw-h3">Classroom only</h3>
+        <p class="bw-muted bw-text-sm">This paper is for students enrolled in <strong>{{ exam.classroom.name }}</strong>.</p>
+        <a class="bw-btn bw-btn-block" href="{% url 'siteapp:browse_classrooms' %}">Browse classrooms</a>
+      {% elif info.can_start %}
+        {% if exam.access_code and not code_ok %}
+          <h3 class="bw-h3">Access code required</h3>
+          <form method="post" class="bw-mt-2">{% csrf_token %}
+            <input class="bw-input bw-mono" name="access_code" placeholder="Enter the code from your instructor" required autocomplete="off">
+            <button class="bw-btn bw-btn-primary bw-btn-block bw-mt-1" type="submit"><i class="fa-solid fa-unlock"></i> Unlock &amp; start</button>
+          </form>
+        {% else %}
+          <h3 class="bw-h3">Ready when you are</h3>
+          <p class="bw-muted bw-text-sm">Find a quiet spot and a stable connection.</p>
+          <a class="bw-btn bw-btn-grad bw-btn-lg bw-btn-block" href="{% url 'siteapp:take_exam' exam.id %}" onclick="return confirm('Start the paper now?{% if not exam.is_practice and exam.duration_minutes %} The {{ exam.duration_minutes }}-minute timer will begin.{% endif %}');"><i class="fa-solid fa-play"></i> {% if info.finished_count %}Start attempt {{ info.finished_count|add:1 }}{% else %}Start{% endif %}</a>
+        {% endif %}
       {% else %}
-      <a href="{% url 'siteapp:exam_results' attempt.id %}" class="btn-hero-start">
-        <i class="fa-solid fa-chart-bar"></i> View Results
-      </a>
-      <a href="{% url 'siteapp:exam_list' %}" class="btn-hero-outline">
-        <i class="fa-solid fa-arrow-left"></i> All Exams
-      </a>
-      {% if attempt_count >= 2 %}
-      <div style="font-size:12px;color:rgba(255,255,255,.5);margin-top:8px;">
-        <i class="fa-solid fa-lock"></i> Both attempts used
-      </div>
+        <h3 class="bw-h3">{% if not exam.is_available %}This paper is closed{% else %}No attempts left{% endif %}</h3>
+        <p class="bw-muted bw-text-sm">{% if exam.is_available %}You've used all your attempts.{% else %}Open {{ exam.start_date|date:"j M Y H:i" }} – {{ exam.end_date|date:"j M Y H:i" }}.{% endif %}</p>
+        {% if info.last_finished %}<a class="bw-btn bw-btn-primary bw-btn-block" href="{% url 'siteapp:exam_results' info.last_finished.id %}">View my result</a>{% endif %}
       {% endif %}
-      {% endif %}
+      <p class="bw-help bw-mt-2"><i class="fa-regular fa-calendar"></i> Closes {{ exam.end_date|date:"l j M Y, H:i" }}</p>
     </div>
-  </div>
-</div>
 
-{% if messages %}
-{% for message in messages %}
-<div class="alert alert-{{ message.tags }}" style="margin-bottom:20px;">
-  <i class="fa-solid fa-circle-info"></i> {{ message }}
-</div>
-{% endfor %}
-{% endif %}
-
-<div class="content-grid">
-
-  <!-- Left -->
-  <div>
-
-    {% if attempt %}
-    <!-- Previous attempt result card -->
-    <div class="card" style="margin-bottom:20px;overflow:hidden;padding:0;">
-      <div style="background:linear-gradient(135deg,{% if attempt.is_passed %}#064e3b,#065f46{% else %}#1e1b4b,#1e3a8a{% endif %});padding:20px 24px;">
-        <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
-          <div>
-            <div style="font-size:11px;color:rgba(255,255,255,.5);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:6px;">Previous Attempt</div>
-            <div style="font-size:18px;font-weight:800;color:#fff;">
-              {% if attempt.is_passed %}
-              <i class="fa-solid fa-circle-check" style="color:#6ee7b7;margin-right:6px;"></i>You Passed
-              {% else %}
-              <i class="fa-solid fa-circle-xmark" style="color:#fca5a5;margin-right:6px;"></i>Not Passed
-              {% endif %}
-            </div>
-          </div>
-          <div style="text-align:right;">
-            <div style="font-size:32px;font-weight:800;color:#fff;">{{ attempt.score|floatformat:0 }}<span style="font-size:16px;opacity:.6;">/{{ exam.total_marks }}</span></div>
-            <div style="font-size:12px;color:rgba(255,255,255,.5);">{{ attempt.percentage|floatformat:0 }}%</div>
-          </div>
-        </div>
-      </div>
-      <div style="padding:16px 24px;display:flex;gap:10px;">
-        <a href="{% url 'siteapp:exam_results' attempt.id %}" class="btn btn-primary">
-          <i class="fa-solid fa-chart-bar"></i> View Full Report
-        </a>
-        {% if attempt.time_taken_minutes %}
-        <div style="display:flex;align-items:center;gap:6px;font-size:13px;color:var(--gray-500);">
-          <i class="fa-regular fa-clock"></i> {{ attempt.time_taken_minutes }} min taken
-        </div>
-        {% endif %}
-      </div>
+    {% if attempts %}
+    <div class="bw-card">
+      <div class="bw-card-head"><h3 class="bw-h3">My attempts</h3></div>
+      <div class="bw-table-wrap"><table class="bw-table">
+        {% for a in attempts %}
+        <tr>
+          <td>#{{ a.attempt_number }}</td>
+          <td>{% if a.status == "graded" %}<strong>{{ a.percentage|floatformat:0 }}%</strong>{% else %}<span class="bw-badge bw-badge-amber">{{ a.get_status_display }}</span>{% endif %}</td>
+          <td class="bw-right">{% if a.status != "in_progress" %}<a href="{% url 'siteapp:exam_results' a.id %}" class="bw-btn bw-btn-sm">Review</a>{% endif %}</td>
+        </tr>
+        {% endfor %}
+      </table></div>
     </div>
     {% endif %}
-
-    <!-- Instructions -->
-    <div class="card">
-      <div class="card-header">
-        <h3><i class="fa-solid fa-clipboard-list" style="color:var(--primary);margin-right:8px;"></i>Exam Instructions</h3>
-      </div>
-      <div class="card-body">
-        <ul style="list-style:none;padding:0;margin:0;display:flex;flex-direction:column;gap:14px;">
-          <li style="display:flex;align-items:flex-start;gap:14px;">
-            <div style="width:30px;height:30px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:13px;font-weight:800;">1</div>
-            <span style="font-size:13px;color:var(--gray-700);padding-top:4px;line-height:1.6;">The exam begins immediately when you click <strong>Start Exam Now</strong>. The timer cannot be paused.</span>
-          </li>
-          <li style="display:flex;align-items:flex-start;gap:14px;">
-            <div style="width:30px;height:30px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:13px;font-weight:800;">2</div>
-            <span style="font-size:13px;color:var(--gray-700);padding-top:4px;line-height:1.6;">Do not refresh or close your browser — your progress may be lost.</span>
-          </li>
-          <li style="display:flex;align-items:flex-start;gap:14px;">
-            <div style="width:30px;height:30px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:13px;font-weight:800;">3</div>
-            <span style="font-size:13px;color:var(--gray-700);padding-top:4px;line-height:1.6;">Answer all {{ question_count }} questions. Navigate freely between questions using the panel on the right.</span>
-          </li>
-          <li style="display:flex;align-items:flex-start;gap:14px;">
-            <div style="width:30px;height:30px;border-radius:50%;background:var(--primary-light);color:var(--primary);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:13px;font-weight:800;">4</div>
-            <span style="font-size:13px;color:var(--gray-700);padding-top:4px;line-height:1.6;">When time expires, the exam is submitted automatically. Submit early once satisfied with your answers.</span>
-          </li>
-          {% if exam.show_answers_after_submit %}
-          <li style="display:flex;align-items:flex-start;gap:14px;">
-            <div style="width:30px;height:30px;border-radius:50%;background:var(--success-light);color:var(--success);display:flex;align-items:center;justify-content:center;flex-shrink:0;font-size:13px;font-weight:700;"><i class="fa-solid fa-check"></i></div>
-            <span style="font-size:13px;color:var(--gray-700);padding-top:4px;line-height:1.6;">Correct answers and explanations will be shown after submission.</span>
-          </li>
-          {% endif %}
-        </ul>
-      </div>
-    </div>
-
-  </div>
-
-  <!-- Right: Summary sidebar -->
-  <div>
-    <div class="card" style="overflow:hidden;padding:0;margin-bottom:16px;">
-      <div style="background:linear-gradient(135deg,#0f172a,#1e3a8a);padding:20px 20px 16px;">
-        <div style="font-size:11px;color:rgba(255,255,255,.5);font-weight:700;text-transform:uppercase;letter-spacing:.5px;margin-bottom:4px;">Exam Summary</div>
-        <div style="font-size:15px;font-weight:700;color:#fff;">{{ exam.title }}</div>
-      </div>
-      <div style="padding:0;">
-        {% for icon,label,value in exam_summary_rows|default:'' %}{% endfor %}
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:13px 20px;border-bottom:1px solid var(--gray-100);font-size:13px;">
-          <span style="color:var(--gray-600);display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-list-ol" style="width:16px;color:var(--primary);"></i>Questions</span>
-          <strong style="color:var(--dark);">{{ question_count }}</strong>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:13px 20px;border-bottom:1px solid var(--gray-100);font-size:13px;">
-          <span style="color:var(--gray-600);display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-star" style="width:16px;color:var(--warning);"></i>Total Marks</span>
-          <strong style="color:var(--dark);">{{ exam.total_marks }}</strong>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:13px 20px;border-bottom:1px solid var(--gray-100);font-size:13px;">
-          <span style="color:var(--gray-600);display:flex;align-items:center;gap:8px;"><i class="fa-solid fa-bullseye" style="width:16px;color:var(--success);"></i>Pass Mark</span>
-          <strong style="color:var(--dark);">{{ exam.passing_marks }}</strong>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:13px 20px;border-bottom:1px solid var(--gray-100);font-size:13px;">
-          <span style="color:var(--gray-600);display:flex;align-items:center;gap:8px;"><i class="fa-regular fa-clock" style="width:16px;color:var(--accent);"></i>Duration</span>
-          <strong style="color:var(--dark);">{{ exam.duration_minutes }} min</strong>
-        </div>
-        <div style="display:flex;justify-content:space-between;align-items:center;padding:13px 20px;font-size:13px;">
-          <span style="color:var(--gray-600);display:flex;align-items:center;gap:8px;"><i class="fa-regular fa-calendar" style="width:16px;color:var(--gray-400);"></i>Closes</span>
-          <strong style="color:var(--dark);">{{ exam.end_date|date:"M d, Y" }}</strong>
-        </div>
-      </div>
-    </div>
-
-    <!-- Pass threshold -->
-    <div class="card">
-      <div class="card-header">
-        <h3><i class="fa-solid fa-percent" style="color:var(--primary);margin-right:8px;"></i>Pass Threshold</h3>
-      </div>
-      <div class="card-body" style="text-align:center;">
-        {% if exam.total_marks > 0 %}
-        <div style="font-size:40px;font-weight:800;color:var(--dark);line-height:1;">
-          {% widthratio exam.passing_marks exam.total_marks 100 %}%
-        </div>
-        <div style="font-size:12px;color:var(--gray-400);margin-bottom:14px;">minimum to pass</div>
-        <div class="progress-bar" style="height:10px;border-radius:6px;">
-          <div class="progress-fill warning" style="width:{% widthratio exam.passing_marks exam.total_marks 100 %}%;border-radius:6px;"></div>
-        </div>
-        <div style="font-size:11px;color:var(--gray-400);margin-top:8px;">{{ exam.passing_marks }} of {{ exam.total_marks }} marks required</div>
-        {% endif %}
-      </div>
-    </div>
-
-  </div>
+  </aside>
 </div>
-
 {% endblock %}

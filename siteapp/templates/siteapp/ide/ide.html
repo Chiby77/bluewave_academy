@@ -1,0 +1,79 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b1220">
+  <title>{% if snippet %}{{ snippet.title }} · {% endif %}Bluewave Code IDE — run 30+ languages online</title>
+  <meta name="description" content="Free online IDE: write and run Python, Java, VB.NET, C, C++, C#, JavaScript, HTML/CSS, SQL and 20+ more languages in your browser. AI explain & fix.">
+  <script>try{var t=localStorage.getItem('bw-ide-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="{% static 'v3/bw.css' %}">
+  <link rel="stylesheet" href="{% static 'v3/ide.css' %}">
+</head>
+<body class="bw-body ide-body">
+<div id="bw-toasts"></div>
+<div hidden>{% csrf_token %}</div>
+
+<header class="ide-top">
+  <a class="ide-brand" href="{% if request.user.is_authenticated %}{% url 'siteapp:dashboard' %}{% else %}{% url 'siteapp:home' %}{% endif %}" title="Back to Bluewave">
+    <span class="bw-brand-mark" style="width:32px;height:32px;border-radius:9px;font-size:.9rem;"><i class="fa-solid fa-wave-square"></i></span>
+    <span class="bw-hide-sm"><strong>Bluewave</strong> IDE</span>
+  </a>
+  <button class="ide-tb" id="btnFiles" title="My snippets"><i class="fa-regular fa-folder-open"></i></button>
+  <select class="ide-select" id="langSelect" aria-label="Language"></select>
+  <input class="ide-title" id="titleInput" value="{{ snippet.title|default:'Untitled' }}" maxlength="150" aria-label="Snippet title">
+  <div class="ide-spacer"></div>
+  <span class="ide-where" id="runWhere" title="Where this language runs"></span>
+  <button class="ide-tb ide-run" id="btnRun" title="Run (Ctrl+Enter)"><i class="fa-solid fa-play"></i><span class="bw-hide-sm"> Run</span></button>
+  <div class="ide-dd">
+    <button class="ide-tb" id="btnAi" title="AI assistant"><i class="fa-solid fa-wand-magic-sparkles"></i><span class="bw-hide-sm"> AI</span></button>
+    <div class="ide-menu" id="aiMenu" hidden>
+      <button data-ai="explain"><i class="fa-regular fa-lightbulb"></i> Explain this code</button>
+      <button data-ai="fix"><i class="fa-solid fa-bug"></i> Find &amp; fix bugs</button>
+      <button data-ai="optimize"><i class="fa-solid fa-gauge-high"></i> Improve / optimise</button>
+      <button data-ai="comment"><i class="fa-regular fa-comment-dots"></i> Add comments</button>
+      <button data-ai="tests"><i class="fa-solid fa-vial"></i> Suggest test cases</button>
+      <button data-ai="convert"><i class="fa-solid fa-right-left"></i> Convert to another language…</button>
+    </div>
+  </div>
+  <button class="ide-tb" id="btnSave" title="Save (Ctrl+S)"><i class="fa-regular fa-floppy-disk"></i></button>
+  <button class="ide-tb" id="btnShare" title="Share link"><i class="fa-solid fa-share-nodes"></i></button>
+  <button class="ide-tb" id="btnDownload" title="Download file"><i class="fa-solid fa-download"></i></button>
+  <button class="ide-tb" id="btnTheme" title="Light / dark"><i class="fa-solid fa-circle-half-stroke"></i></button>
+</header>
+
+<div class="ide-main">
+  <aside class="ide-files" id="filesPanel" hidden>
+    <div class="ide-files-head"><strong>My snippets</strong><button class="ide-tb" id="btnNew" title="New"><i class="fa-solid fa-plus"></i></button></div>
+    <div id="filesList"></div>
+  </aside>
+  <section class="ide-editor-wrap">
+    <div id="editor" class="ide-editor"><textarea id="fallbackEditor" spellcheck="false" class="ide-fallback"></textarea></div>
+  </section>
+  <div class="ide-gutter" id="gutter" title="Drag to resize"></div>
+  <section class="ide-side" id="sidePanel">
+    <div class="ide-tabs">
+      <button class="active" data-tab="output"><i class="fa-solid fa-terminal"></i> Output</button>
+      <button data-tab="input"><i class="fa-solid fa-keyboard"></i> Input</button>
+      <button data-tab="preview" id="previewTab" hidden><i class="fa-regular fa-window-maximize"></i> Preview</button>
+      <button data-tab="ai"><i class="fa-solid fa-robot"></i> AI</button>
+      <button class="ide-tb ide-clear" id="btnClear" title="Clear output"><i class="fa-solid fa-ban"></i></button>
+    </div>
+    <div class="ide-pane" data-pane="output"><pre id="output" class="ide-output"><span class="dim">Press ▶ Run (Ctrl+Enter). Programs that read input use the Input tab.</span></pre></div>
+    <div class="ide-pane" data-pane="input" hidden><textarea id="stdin" class="ide-stdin" placeholder="Program input (stdin). One value per line — input(), Scanner, Console.ReadLine() and cin read from here.">{{ snippet.stdin|default:'' }}</textarea></div>
+    <div class="ide-pane" data-pane="preview" hidden><iframe id="preview" class="ide-preview" sandbox="allow-scripts allow-modals allow-forms" title="Preview"></iframe></div>
+    <div class="ide-pane" data-pane="ai" hidden><div id="aiOut" class="ide-ai bw-prose"><p class="dim">Ask the AI to explain, debug or improve your code using the ✨ AI button.</p></div>
+      <form id="aiAsk" class="ide-ai-ask"><input class="bw-input" id="aiQ" placeholder="Ask about your code…" autocomplete="off"><button class="bw-btn bw-btn-primary bw-icon-btn" type="submit"><i class="fa-solid fa-paper-plane"></i></button></form>
+    </div>
+  </section>
+</div>
+<footer class="ide-status"><span id="statusLeft">Ready</span><span id="statusRight"></span></footer>
+
+{{ config|json_script:"ide-config" }}
+<script src="{% static 'v3/bw.js' %}"></script>
+<script src="{% static 'v3/ide.js' %}"></script>
+</body>
+</html>

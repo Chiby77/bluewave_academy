@@ -1,0 +1,106 @@
+{% extends "siteapp/admin/base_admin.html" %}
+{% block title %}Downloads centre — Admin{% endblock %}
+{% block nav_downloads %}active{% endblock %}
+{% block page_title %}Downloads centre{% endblock %}
+{% block page_subtitle %}{{ stats.files }} files · {{ stats.downloads }} downloads{% endblock %}
+{% block extra_css %}
+<style>
+  .drop { border:2px dashed #93c5fd; border-radius:16px; padding:34px 20px; text-align:center; background:#f8fbff; cursor:pointer; transition:.15s; }
+  .drop.over { background:#e8efff; border-color:#2563eb; }
+  .drop i { font-size:34px; color:#2563eb; }
+  .queue { margin-top:12px; font-size:13px; }
+  .queue div { display:flex; justify-content:space-between; padding:6px 10px; border-bottom:1px solid #f1f5f9; }
+  .bar { height:6px; background:#e5e7eb; border-radius:4px; overflow:hidden; margin-top:10px; } .bar i { display:block; height:100%; width:0; background:#2563eb; transition:width .2s; }
+  table.dl { width:100%; border-collapse:collapse; font-size:13px; } table.dl td, table.dl th { padding:9px 8px; border-bottom:1px solid #f1f5f9; text-align:left; vertical-align:middle; }
+  table.dl th { font-size:11px; text-transform:uppercase; color:#64748b; }
+</style>
+{% endblock %}
+{% block content %}
+<form id="upForm" method="post" enctype="multipart/form-data" class="card">
+  {% csrf_token %}
+  <div class="card-header"><h3><i class="fa-solid fa-cloud-arrow-up"></i> Upload files</h3></div>
+  <div class="card-body">
+    <label class="drop" id="drop" for="files">
+      <i class="fa-solid fa-file-arrow-up"></i>
+      <p style="margin:10px 0 0;font-weight:700;">Drag &amp; drop PDFs here, or click to choose</p>
+      <p style="margin:4px 0 0;font-size:12px;color:#64748b;">Up to 50 files at a time · 50 MB each · PDF, Word, PowerPoint, Excel, ZIP, code files. Titles and years are read from file names (e.g. <code>ZIMSEC_CS_Paper2_2023.pdf</code>).</p>
+    </label>
+    <input type="file" id="files" name="files" multiple hidden accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.zip,.txt,.py,.java,.vb,.sql,.png,.jpg,.jpeg,.csv,.md">
+    <div class="queue" id="queue"></div>
+    <div class="form-row" style="margin-top:14px;">
+      <div class="form-group"><label class="form-label">Category</label><select class="form-control" name="category">{% for v, l in categories %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+      <div class="form-group"><label class="form-label">Level</label><select class="form-control" name="level">{% for v, l in levels %}<option value="{{ v }}">{{ l }}</option>{% endfor %}</select></div>
+      <div class="form-group"><label class="form-label">Year (optional)</label><input class="form-control" name="year" placeholder="auto from file name"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Title (optional — overrides file names)</label><input class="form-control" name="title_prefix" placeholder="e.g. ZIMSEC A-Level CS"></div>
+      <div class="form-group"><label class="form-label">Subject</label><input class="form-control" name="subject" value="Computer Science"></div>
+      <div class="form-group"><label class="form-label">Tags</label><input class="form-control" name="tags" placeholder="paper 2, programming, sql"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Description (optional)</label><textarea class="form-control" name="description" rows="2"></textarea></div>
+    <div class="check-group"><input type="checkbox" name="requires_login" id="rl" checked><label for="rl">Require sign-in to download</label></div>
+    <div class="check-group"><input type="checkbox" name="featured" id="ft"><label for="ft">Feature at the top of the downloads page</label></div>
+    <div class="bar" id="bar" hidden><i></i></div>
+    <button class="btn btn-primary" type="submit" style="margin-top:12px;" id="upBtn"><i class="fa-solid fa-upload"></i> Upload</button>
+    <a class="btn btn-gray" style="margin-top:12px;" href="{% url 'siteapp:downloads' %}" target="_blank">View public page ↗</a>
+  </div>
+</form>
+
+<div class="card" style="margin-top:16px;">
+  <div class="card-header" style="display:flex;justify-content:space-between;align-items:center;gap:10px;"><h3>Library</h3>
+    <form method="get"><input class="form-control" name="q" value="{{ q }}" placeholder="Search…" style="width:220px;"></form></div>
+  <div class="card-body" style="overflow-x:auto;">
+    <table class="dl">
+      <thead><tr><th>Title</th><th>Category</th><th>Year</th><th>Size</th><th>Downloads</th><th>Status</th><th></th></tr></thead>
+      <tbody>
+      {% for r in items %}
+      <tr>
+        <td><a href="{% url 'siteapp:download_resource' r.id %}" target="_blank"><strong>{{ r.title }}</strong></a>{% if r.featured %} ⭐{% endif %}<div style="font-size:11px;color:#94a3b8;">{{ r.tags }}</div></td>
+        <td>{{ r.get_category_display }}</td><td>{{ r.year|default:"–" }}</td><td>{{ r.file_size }}</td><td>{{ r.download_count }}</td>
+        <td>{% if r.is_active %}<span style="color:#16a34a;font-weight:700;">Live</span>{% else %}<span style="color:#94a3b8;">Hidden</span>{% endif %}{% if not r.requires_login %} · public{% endif %}</td>
+        <td style="white-space:nowrap;">
+          <form method="post" style="display:inline;">{% csrf_token %}<input type="hidden" name="id" value="{{ r.id }}">
+            <button class="btn btn-sm btn-gray" name="action" value="toggle">{% if r.is_active %}Hide{% else %}Show{% endif %}</button>
+            <button class="btn btn-sm btn-gray" name="action" value="feature">{% if r.featured %}Unfeature{% else %}Feature{% endif %}</button>
+            <button class="btn btn-sm btn-danger" name="action" value="delete" onclick="return confirm('Delete this file permanently?')"><i class="fa-solid fa-trash"></i></button>
+          </form>
+        </td>
+      </tr>
+      {% empty %}<tr><td colspan="7" style="color:#64748b;">No files yet — drop some above.</td></tr>{% endfor %}
+      </tbody>
+    </table>
+    {% if items.has_other_pages %}<div style="margin-top:10px;">{% if items.has_previous %}<a class="btn btn-sm btn-gray" href="?page={{ items.previous_page_number }}&q={{ q|urlencode }}">←</a>{% endif %} Page {{ items.number }}/{{ items.paginator.num_pages }} {% if items.has_next %}<a class="btn btn-sm btn-gray" href="?page={{ items.next_page_number }}&q={{ q|urlencode }}">→</a>{% endif %}</div>{% endif %}
+  </div>
+</div>
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {
+  var drop = document.getElementById('drop'), input = document.getElementById('files'), queue = document.getElementById('queue');
+  var picked = [];
+  function show() {
+    queue.innerHTML = picked.map(function (f) { return '<div><span>' + f.name.replace(/</g, '&lt;') + '</span><span>' + (f.size / 1048576).toFixed(1) + ' MB</span></div>'; }).join('');
+  }
+  input.addEventListener('change', function () { picked = Array.prototype.slice.call(input.files); show(); });
+  ['dragenter', 'dragover'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.add('over'); }); });
+  ['dragleave', 'drop'].forEach(function (ev) { drop.addEventListener(ev, function (e) { e.preventDefault(); drop.classList.remove('over'); }); });
+  drop.addEventListener('drop', function (e) { picked = picked.concat(Array.prototype.slice.call(e.dataTransfer.files)); show(); });
+  document.getElementById('upForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    if (!picked.length) { alert('Choose at least one file.'); return; }
+    var fd = new FormData(this);
+    fd.delete('files');
+    picked.forEach(function (f) { fd.append('files', f); });
+    var xhr = new XMLHttpRequest(), bar = document.getElementById('bar');
+    bar.hidden = false;
+    document.getElementById('upBtn').disabled = true;
+    xhr.upload.onprogress = function (ev) { if (ev.lengthComputable) bar.firstElementChild.style.width = (ev.loaded / ev.total * 100) + '%'; };
+    xhr.onload = function () { window.location.reload(); };
+    xhr.onerror = function () { alert('Upload failed — check your connection.'); document.getElementById('upBtn').disabled = false; };
+    xhr.open('POST', window.location.pathname);
+    xhr.setRequestHeader('X-Requested-With', 'XMLHttpRequest');
+    xhr.send(fd);
+  });
+})();
+</script>
+{% endblock %}

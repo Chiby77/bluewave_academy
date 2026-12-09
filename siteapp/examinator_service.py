@@ -69,7 +69,7 @@ class GroqGradingService:
     ) -> Dict:
         """Grade a text / short-answer / essay submission."""
         self.is_enabled()  # re-check in case singleton was stale
-        if not self.enabled or not student_answer.strip():
+        if not (student_answer or "").strip():
             return self._offline_grade(student_answer, answer_key, total_marks)
 
         prompt = f"""You are a fair and rigorous academic grader.
@@ -113,7 +113,7 @@ Return ONLY valid JSON:
     ) -> Dict:
         """Grade a programming / code submission."""
         self.is_enabled()  # re-check in case singleton was stale
-        if not self.enabled or not student_code.strip():
+        if not (student_code or "").strip():
             return self._offline_grade(student_code, expected_output, total_marks)
 
         prompt = f"""You are an expert software engineer grading a student's programming exam.
@@ -187,6 +187,8 @@ Return ONLY valid JSON:
         models_to_try = [GROQ_PRIMARY_MODEL, GROQ_SECONDARY_MODEL, GROQ_FALLBACK_MODEL]
 
         last_error = None
+        if not self.enabled:
+            models_to_try = []  # skip Groq entirely, go straight to the secondary providers
         for model in models_to_try:
             for attempt in range(2):  # up to 2 attempts per model with jittered backoff on rate limits
                 try:
@@ -218,8 +220,26 @@ Return ONLY valid JSON:
                         print(f"[Groq Grading] Model {model} failed: {e}")
                         break
 
-        # All models failed — keyword fallback, never zeros
-        print(f"[Groq Grading] All models failed. Using offline fallback. Last error: {last_error}")
+        # Groq unavailable — try Gemini / OpenRouter / OpenAI via the shared AI engine
+        try:
+            from .ai_engine import ai_chat
+            res = ai_chat(
+                [
+                    {"role": "system", "content": "You are an expert academic grader. Return only valid JSON as instructed."},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.2, max_tokens=1200, json_mode=True, skip=("groq",),
+            )
+            if res:
+                parsed = self._parse_response(res.text, total_marks,
+                                              student_answer=student_answer, reference=reference)
+                parsed["provider"] = res.label
+                return parsed
+        except Exception as e:  # noqa: BLE001
+            last_error = e
+
+        # All providers failed — keyword fallback, never zeros
+        print(f"[Groq Grading] All AI providers failed. Using offline fallback. Last error: {last_error}")
         return self._offline_grade(student_answer or "", reference or "", total_marks)
 
     def _parse_response(self, text: str, total_marks: int,

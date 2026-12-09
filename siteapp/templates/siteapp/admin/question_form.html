@@ -1,0 +1,225 @@
+{% extends "siteapp/admin/base_admin.html" %}
+{% load static %}
+
+{% block title %}{% if question %}Edit{% else %}Add{% endif %} Question — Admin{% endblock %}
+{% block nav_exams %}active{% endblock %}
+{% block page_title %}{% if question %}Edit Question{% else %}Add Question{% endif %}{% endblock %}
+{% block page_subtitle %}{{ exam.title }}{% endblock %}
+
+{% block extra_css %}
+<style>
+  .qtype-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:10px; }
+  .qtype-card { border:2px solid var(--gray-200,#e5e7eb); border-radius:12px; padding:12px; cursor:pointer; background:#fff; transition:.15s; }
+  .qtype-card:hover { border-color:var(--primary,#2563eb); }
+  .qtype-card.active { border-color:var(--primary,#2563eb); background:var(--primary-light,#eff6ff); }
+  .qtype-card i { font-size:18px; color:var(--primary,#2563eb); }
+  .qtype-card strong { display:block; font-size:13px; margin-top:6px; }
+  .qtype-card span { font-size:11px; color:#64748b; }
+  .qsec { display:none; }
+  .qsec.show { display:block; }
+  .opt-row { display:flex; gap:10px; align-items:center; margin-bottom:10px; }
+  .opt-row .letter { width:28px; height:28px; border-radius:8px; display:grid; place-items:center; background:#eef2ff; font-weight:700; color:#3730a3; flex-shrink:0; }
+  .tc-row { display:grid; grid-template-columns:1fr 1fr 70px 70px 36px; gap:8px; margin-bottom:8px; align-items:start; }
+  .tc-row textarea { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; min-height:60px; }
+  .mono { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; }
+  .hint { font-size:12px; color:#64748b; margin-top:4px; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+  <div class="page-header-left">
+    <h2>{% if question %}Edit Question #{{ question.order }}{% else %}New Question{% endif %}</h2>
+    <p>{{ exam.title }} · {{ exam.questions.count }} question{{ exam.questions.count|pluralize }}</p>
+  </div>
+  <div class="page-header-actions">
+    <a href="{% url 'siteapp:exam_ai_generate' exam.id %}" class="btn btn-primary"><i class="fa-solid fa-wand-magic-sparkles"></i> Generate with AI</a>
+    <a href="{% url 'siteapp:edit_exam' exam.id %}" class="btn btn-gray"><i class="fa-solid fa-arrow-left"></i> Back to exam</a>
+  </div>
+</div>
+
+<form method="post" enctype="multipart/form-data" id="qForm">
+  {% csrf_token %}
+  <input type="hidden" name="question_type" id="qtype" value="{{ question.question_type|default:'mcq' }}">
+
+  <div class="card">
+    <div class="card-header"><h3>1 · Question type</h3></div>
+    <div class="card-body">
+      <div class="qtype-grid">
+        <div class="qtype-card" data-type="mcq"><i class="fa-solid fa-list-ul"></i><strong>Multiple choice</strong><span>One correct option</span></div>
+        <div class="qtype-card" data-type="multi_select"><i class="fa-solid fa-list-check"></i><strong>Multiple select</strong><span>Partial credit</span></div>
+        <div class="qtype-card" data-type="true_false"><i class="fa-solid fa-toggle-on"></i><strong>True / False</strong><span>Binary</span></div>
+        <div class="qtype-card" data-type="fill_blank"><i class="fa-solid fa-i-cursor"></i><strong>Fill in the blank</strong><span>Exact / alternatives</span></div>
+        <div class="qtype-card" data-type="numeric"><i class="fa-solid fa-calculator"></i><strong>Numeric</strong><span>With tolerance</span></div>
+        <div class="qtype-card" data-type="short_answer"><i class="fa-solid fa-pen"></i><strong>Short answer</strong><span>AI graded</span></div>
+        <div class="qtype-card" data-type="essay"><i class="fa-solid fa-align-left"></i><strong>Essay</strong><span>AI + rubric</span></div>
+        <div class="qtype-card" data-type="code"><i class="fa-solid fa-code"></i><strong>Programming</strong><span>Test cases + AI</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <div class="card-header"><h3>2 · Question</h3></div>
+    <div class="card-body">
+      <div class="form-group">
+        <label class="form-label">Question text <span class="required">*</span></label>
+        <textarea name="question_text" class="form-control" rows="5" required placeholder="Write the question. For fill-in-the-blank use ___ for each blank.">{{ question.question_text|default:'' }}</textarea>
+        <div class="hint">Tip: wrap code in ``` fences — it renders as a code block for students.</div>
+      </div>
+      <div class="form-row">
+        <div class="form-group"><label class="form-label">Marks</label><input type="number" name="marks" min="0" class="form-control" value="{{ question.marks|default:1 }}"></div>
+        <div class="form-group"><label class="form-label">Topic</label><input type="text" name="topic" class="form-control" value="{{ question.topic|default:'' }}" placeholder="e.g. Loops, Normalisation"></div>
+        <div class="form-group"><label class="form-label">Difficulty</label>
+          <select name="difficulty" class="form-control">{% for v, l in difficulties %}<option value="{{ v }}" {% if question.difficulty == v or not question and v == 'medium' %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Image / diagram (optional)</label>
+        <input type="file" name="image" accept="image/*" class="form-control">
+        {% if question.image %}<div class="hint"><img src="{{ question.image.url }}" alt="" style="max-height:120px;border-radius:8px;margin-top:6px;"><br><label><input type="checkbox" name="remove_image"> Remove image</label></div>{% endif %}
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <div class="card-header"><h3>3 · Answer key</h3></div>
+    <div class="card-body">
+
+      <!-- MCQ & multi-select -->
+      <div class="qsec" data-for="mcq multi_select">
+        <p class="hint" id="optHint">Fill at least two options and mark the correct one.</p>
+        {% for L in letters %}
+        <div class="opt-row">
+          <span class="letter">{{ L }}</span>
+          <input type="radio" name="mcq_correct_answer" value="{{ L }}" class="mcq-only" {% if question.question_type == 'mcq' and question.correct_answer|upper == L %}checked{% endif %} title="Correct answer">
+          <input type="checkbox" name="ms_correct_answer" value="{{ L }}" class="ms-only" {% if question.question_type == 'multi_select' and L in question.correct_answer|upper %}checked{% endif %} title="Correct option">
+          <input type="text" name="option_{{ L|lower }}" class="form-control" placeholder="Option {{ L }}{% if forloop.counter > 4 %} (optional){% endif %}"
+            value="{% if L == 'A' %}{{ question.option_a }}{% elif L == 'B' %}{{ question.option_b }}{% elif L == 'C' %}{{ question.option_c }}{% elif L == 'D' %}{{ question.option_d }}{% elif L == 'E' %}{{ question.option_e }}{% else %}{{ question.option_f }}{% endif %}">
+        </div>
+        {% endfor %}
+      </div>
+
+      <!-- True / false -->
+      <div class="qsec" data-for="true_false">
+        <div class="form-group"><label class="form-label">Correct answer</label>
+          <select name="tf_correct_answer" class="form-control">
+            <option value="true" {% if question.correct_answer|lower == 'true' %}selected{% endif %}>True</option>
+            <option value="false" {% if question.correct_answer|lower == 'false' %}selected{% endif %}>False</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Fill blank & numeric -->
+      <div class="qsec" data-for="fill_blank numeric">
+        <div class="form-group">
+          <label class="form-label">Correct answer</label>
+          <input type="text" name="short_correct_answer" class="form-control mono" value="{% if question.question_type == 'fill_blank' or question.question_type == 'numeric' %}{{ question.correct_answer }}{% endif %}" placeholder="e.g. RAM   ·   several blanks: int || float|double">
+          <div class="hint" data-for-hint="fill_blank">Use <code>|</code> between alternatives and <code>||</code> between blanks.</div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Other accepted answers (one per line)</label>
+          <textarea name="accepted_answers" rows="3" class="form-control mono">{{ question.accepted_answers|default:'' }}</textarea>
+        </div>
+        <div class="form-row">
+          <div class="form-group" data-for-hint="numeric"><label class="form-label">Tolerance (±)</label><input type="number" step="any" name="numeric_tolerance" class="form-control" value="{{ question.numeric_tolerance|default:0 }}"></div>
+          <div class="form-group" data-for-hint="fill_blank"><label class="form-label">&nbsp;</label><div class="check-group"><input type="checkbox" name="case_sensitive" id="cs" {% if question.case_sensitive %}checked{% endif %}><label for="cs">Case sensitive</label></div></div>
+        </div>
+      </div>
+
+      <!-- Open / code -->
+      <div class="qsec" data-for="short_answer essay code">
+        <div class="form-group">
+          <label class="form-label" id="openKeyLabel">Model answer</label>
+          <textarea name="open_correct_answer" rows="6" class="form-control mono">{% if question.question_type in open_answer_types %}{{ question.correct_answer }}{% endif %}</textarea>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Marking rubric for the AI grader</label>
+          <textarea name="rubric" rows="4" class="form-control" placeholder="e.g. 2 marks: defines a compiler · 2 marks: contrasts with interpreter · 1 mark: example">{{ question.rubric|default:'' }}</textarea>
+        </div>
+      </div>
+
+      <div class="qsec" data-for="code">
+        <div class="form-row">
+          <div class="form-group"><label class="form-label">Language</label>
+            <select name="code_language" class="form-control">
+              {% for k, l in languages %}<option value="{{ k }}" {% if question.code_language == k %}selected{% endif %}>{{ l }}</option>{% endfor %}
+            </select>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Starter code (shown in the student's editor)</label>
+          <textarea name="starter_code" rows="6" class="form-control mono">{{ question.starter_code|default:'' }}</textarea>
+        </div>
+        <label class="form-label">Test cases <small>(stdin → expected stdout; hidden cases are only used for grading)</small></label>
+        <div class="tc-row" style="font-size:11px;font-weight:700;color:#64748b;"><span>Input (stdin)</span><span>Expected output</span><span>Weight</span><span>Hidden</span><span></span></div>
+        <div id="tcRows"></div>
+        <button type="button" class="btn btn-sm btn-gray" id="addTc"><i class="fa-solid fa-plus"></i> Add test case</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" style="margin-top:16px;">
+    <div class="card-header"><h3>4 · Explanation (shown after submission)</h3></div>
+    <div class="card-body">
+      <textarea name="explanation" rows="3" class="form-control">{{ question.explanation|default:'' }}</textarea>
+    </div>
+  </div>
+
+  <div style="display:flex;gap:10px;justify-content:flex-end;margin:20px 0 40px;">
+    <a href="{% url 'siteapp:edit_exam' exam.id %}" class="btn btn-gray">Cancel</a>
+    {% if not question %}<button type="submit" name="action" value="save_add" class="btn btn-gray"><i class="fa-solid fa-plus"></i> Save &amp; add another</button>{% endif %}
+    <button type="submit" name="action" value="save" class="btn btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save question</button>
+  </div>
+</form>
+{{ test_cases_json|json_script:"tc-data" }}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+  var typeInput = document.getElementById('qtype');
+  var cards = document.querySelectorAll('.qtype-card');
+  function apply(type) {
+    typeInput.value = type;
+    cards.forEach(function (c) { c.classList.toggle('active', c.dataset.type === type); });
+    document.querySelectorAll('.qsec').forEach(function (sec) {
+      sec.classList.toggle('show', sec.dataset.for.split(' ').indexOf(type) !== -1);
+    });
+    document.querySelectorAll('[data-for-hint]').forEach(function (el) {
+      el.style.display = el.dataset.forHint === type ? '' : 'none';
+    });
+    document.querySelectorAll('.mcq-only').forEach(function (el) { el.style.display = type === 'mcq' ? '' : 'none'; });
+    document.querySelectorAll('.ms-only').forEach(function (el) { el.style.display = type === 'multi_select' ? '' : 'none'; });
+    document.getElementById('optHint').textContent = type === 'mcq'
+      ? 'Fill at least two options and select the single correct one.'
+      : 'Tick every correct option — students get partial credit (wrong picks cancel right ones).';
+    document.getElementById('openKeyLabel').textContent = type === 'code' ? 'Reference solution' : 'Model answer';
+  }
+  cards.forEach(function (c) { c.addEventListener('click', function () { apply(c.dataset.type); }); });
+  apply(typeInput.value || 'mcq');
+
+  // Test cases
+  var rows = document.getElementById('tcRows');
+  var n = 0;
+  function esc(s) { var d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+  function addRow(tc) {
+    tc = tc || {};
+    var i = n++;
+    var div = document.createElement('div');
+    div.className = 'tc-row';
+    div.innerHTML =
+      '<textarea class="form-control" name="tc_input_' + String(i).padStart(3, '0') + '">' + esc(tc.input) + '</textarea>' +
+      '<textarea class="form-control" name="tc_expected_' + String(i).padStart(3, '0') + '">' + esc(tc.expected) + '</textarea>' +
+      '<input class="form-control" type="number" min="1" name="tc_weight_' + String(i).padStart(3, '0') + '" value="' + (tc.weight || 1) + '">' +
+      '<label style="display:flex;align-items:center;gap:4px;font-size:12px;"><input type="checkbox" name="tc_hidden_' + String(i).padStart(3, '0') + '"' + (tc.hidden ? ' checked' : '') + '> hide</label>' +
+      '<button type="button" class="btn btn-sm btn-danger" title="Remove">&times;</button>';
+    div.querySelector('button').onclick = function () { div.remove(); };
+    rows.appendChild(div);
+  }
+  document.getElementById('addTc').onclick = function () { addRow(); };
+  var data = JSON.parse(document.getElementById('tc-data').textContent || '[]');
+  if (typeof data === 'string') { try { data = JSON.parse(data); } catch (e) { data = []; } }
+  (data.length ? data : [{}]).forEach(addRow);
+})();
+</script>
+{% endblock %}

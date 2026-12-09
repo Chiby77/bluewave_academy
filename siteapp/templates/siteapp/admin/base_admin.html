@@ -60,7 +60,24 @@
         <i class="fa-solid fa-tasks"></i> Assignments
       </a>
 
+      <div class="sidebar-section-label">Live Teaching</div>
+      <a href="{% url 'siteapp:live_sessions' %}" class="sidebar-link {% block nav_live %}{% endblock %}">
+        <i class="fa-solid fa-video"></i> Live Classes
+      </a>
+      <a href="{% url 'siteapp:live_session_create' %}" class="sidebar-link">
+        <i class="fa-solid fa-calendar-plus"></i> Schedule Class
+      </a>
+      <a href="{% url 'siteapp:admin_lesson_requests' %}" class="sidebar-link {% block nav_private %}{% endblock %}">
+        <i class="fa-solid fa-user-graduate"></i> Private Lessons
+      </a>
+
       <div class="sidebar-section-label">Content</div>
+      <a href="{% url 'siteapp:admin_downloads' %}" class="sidebar-link {% block nav_downloads %}{% endblock %}">
+        <i class="fa-solid fa-cloud-arrow-up"></i> Downloads &amp; PDFs
+      </a>
+      <a href="{% url 'siteapp:community' %}" class="sidebar-link">
+        <i class="fa-solid fa-users"></i> Community
+      </a>
       <a href="{% url 'siteapp:admin_tutorial_list' %}" class="sidebar-link {% block nav_tutorials %}{% endblock %}">
         <i class="fa-solid fa-video"></i> Video Tutorials
       </a>

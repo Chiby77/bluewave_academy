@@ -1,0 +1,107 @@
+{% extends base_template %}
+{% block title %}Community — Bluewave Academy{% endblock %}
+{% block nav_community %}active{% endblock %}
+{% block page_title %}Community{% endblock %}
+{% block page_subtitle %}Ask, answer and share with other Computer Science students{% endblock %}
+{% block extra_css %}
+<style>
+  .cm-post { display:grid; grid-template-columns:64px 1fr auto; gap:1rem; padding:1rem 1.15rem; border-bottom:1px solid var(--bw-line-2); align-items:start; text-decoration:none; color:inherit; }
+  .cm-post:hover { background:var(--bw-surface-2); }
+  .cm-post:last-child { border-bottom:0; }
+  .cm-score { text-align:center; font-size:.72rem; color:var(--bw-muted); }
+  .cm-score b { display:block; font-size:1.1rem; color:var(--bw-ink); }
+  .cm-score.solved { color:var(--bw-green); } .cm-score.solved b { color:var(--bw-green); }
+  .cm-post h3 { font-size:.98rem; margin:0 0 .3rem; letter-spacing:-.01em; }
+  .cm-meta { font-size:.76rem; color:var(--bw-muted); display:flex; gap:.7rem; flex-wrap:wrap; align-items:center; }
+  .cm-replies { text-align:center; min-width:60px; font-size:.72rem; color:var(--bw-muted); }
+  .cm-replies b { display:block; font-size:1rem; color:var(--bw-ink); }
+  @media (max-width:640px){ .cm-post{grid-template-columns:48px 1fr;} .cm-replies{display:none;} }
+</style>
+{% endblock %}
+{% block content %}
+{% include "siteapp/community/_wrap_start.html" %}
+<div class="bw-page-head">
+  <div><h1>Community</h1><p>{{ stats.posts }} discussions · {{ stats.replies }} replies · {{ stats.solved }} solved. Stuck? Ask — classmates and Bluewave AI answer.</p></div>
+  <a class="bw-btn bw-btn-primary" href="{% url 'siteapp:community_new' %}"><i class="fa-solid fa-plus"></i> Ask a question</a>
+</div>
+
+<div class="bw-split">
+  <div>
+    <form method="get" class="bw-row-wrap bw-mb-2">
+      <div class="bw-search" style="flex:1;min-width:200px;"><i class="fa-solid fa-magnifying-glass"></i><input class="bw-input" name="q" value="{{ filters.q }}" placeholder="Search questions, code, tags…"></div>
+      <input type="hidden" name="category" value="{{ filters.category }}">
+      <select class="bw-select" name="sort" style="width:auto;" onchange="this.form.submit()">
+        <option value="active" {% if filters.sort == 'active' %}selected{% endif %}>Recently active</option>
+        <option value="new" {% if filters.sort == 'new' %}selected{% endif %}>Newest</option>
+        <option value="top" {% if filters.sort == 'top' %}selected{% endif %}>Top voted</option>
+      </select>
+      <select class="bw-select" name="filter" style="width:auto;" onchange="this.form.submit()">
+        <option value="">All</option><option value="unanswered" {% if filters.filter == 'unanswered' %}selected{% endif %}>Unanswered</option><option value="solved" {% if filters.filter == 'solved' %}selected{% endif %}>Solved</option>
+      </select>
+    </form>
+    <div class="bw-row-wrap bw-mb-2">
+      <a class="bw-chip {% if not filters.category %}is-active{% endif %}" href="?">All</a>
+      {% for v, l in categories %}<a class="bw-chip {% if filters.category == v %}is-active{% endif %}" href="?category={{ v }}">{{ l }}</a>{% endfor %}
+    </div>
+    {% if filters.tag %}<p class="bw-text-sm">Tagged <span class="bw-badge bw-badge-blue">#{{ filters.tag }}</span> <a href="?">clear</a></p>{% endif %}
+
+    <div class="bw-card">
+      {% for p in page %}
+      <a class="cm-post" href="{{ p.get_absolute_url }}">
+        <div class="cm-score {% if p.is_solved %}solved{% endif %}"><b>{{ p.score }}</b>votes{% if p.is_solved %}<div><i class="fa-solid fa-circle-check"></i> solved</div>{% endif %}</div>
+        <div style="min-width:0;">
+          <h3>{% if p.is_pinned %}<i class="fa-solid fa-thumbtack" style="color:var(--bw-amber);"></i> {% endif %}{{ p.title }}</h3>
+          <p class="bw-text-sm bw-muted bw-mb-1" style="margin-top:0;">{{ p.body|truncatechars:150 }}</p>
+          <div class="cm-meta">
+            <span class="bw-badge">{{ p.get_category_display }}</span>
+            {% for t in p.tag_list|slice:":4" %}<span class="bw-badge bw-badge-blue">#{{ t }}</span>{% endfor %}
+            <span>{{ p.author.get_full_name|default:p.author.username }}</span>
+            <span>{{ p.last_activity|timesince }} ago</span>
+            <span><i class="fa-regular fa-eye"></i> {{ p.views }}</span>
+          </div>
+        </div>
+        <div class="cm-replies"><b>{{ p.reply_count }}</b>repl{{ p.reply_count|pluralize:"y,ies" }}</div>
+      </a>
+      {% empty %}
+      <div class="bw-empty"><i class="fa-regular fa-comments"></i><h3>Nothing here yet</h3><p>Be the first to start a discussion.</p></div>
+      {% endfor %}
+    </div>
+    {% if page.has_other_pages %}
+    <div class="bw-row bw-mt-2" style="justify-content:center;">
+      {% if page.has_previous %}<a class="bw-btn bw-btn-sm" href="?page={{ page.previous_page_number }}&category={{ filters.category }}&q={{ filters.q|urlencode }}&sort={{ filters.sort }}">← Newer</a>{% endif %}
+      <span class="bw-text-sm bw-muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="bw-btn bw-btn-sm" href="?page={{ page.next_page_number }}&category={{ filters.category }}&q={{ filters.q|urlencode }}&sort={{ filters.sort }}">Older →</a>{% endif %}
+    </div>
+    {% endif %}
+  </div>
+
+  <aside class="bw-stack">
+    <div class="bw-card bw-card-pad">
+      <h3 class="bw-h3 bw-mb-1"><i class="fa-solid fa-robot" style="color:var(--bw-blue-2);"></i> Bluewave AI answers too</h3>
+      <p class="bw-muted bw-text-sm bw-mb-0">Tick "Ask Bluewave AI" when posting and get an instant first answer — then classmates can build on it.</p>
+    </div>
+    {% if top_tags %}
+    <div class="bw-card bw-card-pad">
+      <h3 class="bw-h3 bw-mb-1">Popular tags</h3>
+      <div class="bw-row-wrap">{% for t, n in top_tags %}<a class="bw-chip" href="?tag={{ t|urlencode }}">#{{ t }} <span class="bw-muted">{{ n }}</span></a>{% endfor %}</div>
+    </div>
+    {% endif %}
+    {% if top_members %}
+    <div class="bw-card bw-card-pad">
+      <h3 class="bw-h3 bw-mb-1">Most helpful</h3>
+      {% for m in top_members %}<div class="bw-between bw-text-sm" style="padding:.35rem 0;"><span class="bw-row"><span class="bw-avatar" style="width:28px;height:28px;font-size:.68rem;border-radius:8px;">{{ m.first_name|slice:":1"|upper }}{{ m.last_name|slice:":1"|upper }}</span>{{ m.get_full_name|default:m.username }}</span><span class="bw-badge">{{ m.n }} answers</span></div>{% endfor %}
+    </div>
+    {% endif %}
+    <div class="bw-card bw-card-pad bw-text-sm">
+      <h3 class="bw-h3 bw-mb-1">Good-question tips</h3>
+      <ul style="padding-left:1.1rem;margin:0;line-height:1.8;">
+        <li>Say what you expected vs what happened.</li>
+        <li>Paste the code and the exact error.</li>
+        <li>Tag the language (e.g. <code>python</code>, <code>vb.net</code>).</li>
+        <li>Be kind — everyone is learning.</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+{% include "siteapp/community/_wrap_end.html" %}
+{% endblock %}

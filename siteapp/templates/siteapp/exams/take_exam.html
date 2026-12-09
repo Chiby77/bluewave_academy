@@ -1,508 +1,198 @@
-{% extends "siteapp/student/base_student.html" %}
-{% load static %}
+{% load static %}<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1324">
+  <title>{{ exam.title }} — Exam in progress</title>
+  <script>try{var t=localStorage.getItem('bw-theme');if(t)document.documentElement.setAttribute('data-theme',t);}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="{% static 'v3/bw.css' %}">
+  <link rel="stylesheet" href="{% static 'v3/exam.css' %}">
+</head>
+<body class="bw-body bw-exam">
+<div id="bw-toasts"></div>
 
-{% block title %}{{ exam.title }} — In Progress{% endblock %}
-
-{% block extra_css %}
-<style>
-/* Full focus mode — hide portal chrome */
-.portal-sidebar, .portal-topbar { display: none !important; }
-.portal-main { margin-left: 0 !important; }
-.portal-content { padding: 0 !important; }
-body { background: #f1f5f9; }
-</style>
-{% endblock %}
-
-{% block content %}
-
-<!-- Exam Chrome Bar -->
-<div class="exam-chrome">
-  <div class="exam-chrome-left">
-    <div class="exam-chrome-logo">BLUEWAVE</div>
-    <div class="exam-chrome-sep"></div>
-    <div class="exam-chrome-title">{{ exam.title }}</div>
+<!-- Top bar -->
+<header class="ex-top">
+  <button class="bw-btn bw-btn-ghost bw-icon-btn ex-nav-toggle" id="navToggle" aria-label="Question navigator"><i class="fa-solid fa-table-cells"></i></button>
+  <div class="ex-title">
+    <strong class="bw-truncate">{{ exam.title }}</strong>
+    <span>{{ exam.get_exam_type_display }} · Attempt {{ attempt_number }}{% if exam.attempts_allowed %} of {{ exam.attempts_allowed }}{% endif %}</span>
   </div>
-  <div class="exam-chrome-right">
-    <!-- Progress pill -->
-    <div style="display:flex;align-items:center;gap:7px;padding:6px 14px;border-radius:20px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);font-size:12px;font-weight:700;color:rgba(255,255,255,.7);">
-      <i class="fa-solid fa-list-check" style="font-size:12px;"></i>
-      <span id="headerProgress">0</span><span style="opacity:.5;">/{{ questions|length }}</span>
+  <div class="ex-save" id="saveState" title="Your answers are saved automatically"><i class="fa-solid fa-cloud"></i> <span>Saved</span></div>
+  <div class="ex-timer" id="timer" {% if attempt.seconds_remaining is None %}hidden{% endif %}><i class="fa-regular fa-clock"></i> <span id="timerText">--:--</span></div>
+  <button class="bw-btn bw-btn-ghost bw-icon-btn bw-hide-sm" data-theme-toggle title="Dark mode"><i class="fa-solid fa-moon" data-theme-icon></i></button>
+  <button class="bw-btn bw-btn-primary" id="openSubmit"><i class="fa-solid fa-paper-plane"></i><span class="bw-hide-sm"> Submit</span></button>
+</header>
+<div class="ex-progress"><span id="progressBar" style="width:0%"></span></div>
+
+<div class="ex-layout">
+  <!-- Navigator -->
+  <aside class="ex-nav" id="exNav">
+    <div class="ex-nav-head">
+      <strong>Questions</strong>
+      <span class="bw-badge bw-badge-blue"><span id="answeredCount">{{ answered_count }}</span>/{{ questions|length }} answered</span>
     </div>
-    <!-- Timer -->
-    <div class="exam-timer-pill" id="examTimerPill">
-      <i class="fa-regular fa-clock"></i>
-      <span id="timerDisplay">{{ exam.duration_minutes }}:00</span>
+    <div class="ex-grid" id="navGrid">
+      {% for q in questions %}<button type="button" class="ex-dot" data-go="{{ forloop.counter0 }}" data-qid="{{ q.id }}">{{ forloop.counter }}</button>{% endfor %}
     </div>
-  </div>
-</div>
+    <div class="ex-legend">
+      <span><i class="ex-dot sm answered"></i> Answered</span>
+      <span><i class="ex-dot sm flagged"></i> Flagged</span>
+      <span><i class="ex-dot sm"></i> Not answered</span>
+    </div>
+    <div class="ex-rules">
+      <div><i class="fa-solid fa-floppy-disk"></i> Answers save automatically every few seconds.</div>
+      {% if attempt.deadline %}<div><i class="fa-regular fa-clock"></i> The paper submits itself when time runs out.</div>{% endif %}
+      {% if exam.track_tab_switches %}<div><i class="fa-solid fa-eye"></i> Leaving this tab is recorded{% if exam.max_tab_switches %} — {{ exam.max_tab_switches }} switches submit the paper{% endif %}.</div>{% endif %}
+      {% if exam.negative_marking_pct %}<div><i class="fa-solid fa-circle-minus"></i> Wrong objective answers lose {{ exam.negative_marking_pct }}% of the marks.</div>{% endif %}
+      {% if exam.is_practice %}<div><i class="fa-solid fa-lightbulb"></i> Practice mode: check each answer as you go.</div>{% endif %}
+    </div>
+  </aside>
+  <div class="ex-nav-overlay" id="navOverlay"></div>
 
-<!-- Top progress bar -->
-<div style="position:fixed;top:56px;left:0;right:0;height:3px;background:rgba(255,255,255,.1);z-index:199;">
-  <div id="topProgressBar" style="height:100%;background:linear-gradient(90deg,#2563eb,#06b6d4);width:0%;transition:width .4s ease;"></div>
-</div>
+  <!-- Paper -->
+  <main class="ex-paper">
+    <form id="examForm" method="post" action="{% url 'siteapp:take_exam' exam.id %}" autocomplete="off" onsubmit="return false;">
+      {% csrf_token %}
+      <input type="hidden" name="submit" value="true">
 
-<!-- Exam Body -->
-<div class="exam-body">
-<form method="post" id="examForm" action="{% url 'siteapp:submit_exam' exam.id %}">
-  {% csrf_token %}
-  <input type="hidden" name="submit" value="true" id="submitFlag">
-
-  <div class="exam-layout">
-
-    <!-- Question Area -->
-    <div>
-      {% for question in questions %}
-      <div id="question-{{ forloop.counter }}" {% if not forloop.first %}style="display:none;"{% endif %}>
-
-        <div class="question-card">
-          <!-- Question header gradient -->
-          <div class="question-card-header">
-            <div class="question-card-num">
-              Question {{ forloop.counter }} <span style="opacity:.4;">of {{ questions|length }}</span>
-              &nbsp;&bull;&nbsp;
-              {{ question.get_question_type_display }}
-            </div>
-            <div class="question-card-marks">{{ question.marks }} mark{% if question.marks != 1 %}s{% endif %}</div>
+      {% for q in questions %}
+      <section class="ex-q bw-card" id="q{{ forloop.counter0 }}" data-index="{{ forloop.counter0 }}" data-qid="{{ q.id }}" data-type="{{ q.question_type }}">
+        <div class="ex-q-head">
+          <span class="ex-q-num">{{ forloop.counter }}</span>
+          <div class="bw-row-wrap" style="flex:1;">
+            <span class="bw-badge bw-badge-blue">{{ q.get_question_type_display }}</span>
+            <span class="bw-badge">{{ q.marks }} mark{{ q.marks|pluralize }}</span>
+            {% if q.topic %}<span class="bw-badge bw-badge-violet">{{ q.topic }}</span>{% endif %}
           </div>
+          <button type="button" class="bw-btn bw-btn-sm bw-btn-ghost ex-flag" data-flag="{{ q.id }}" title="Flag for review"><i class="fa-regular fa-flag"></i><span class="bw-hide-sm"> Flag</span></button>
+        </div>
 
-          <div class="question-card-body">
-            <div class="question-text-ng">{{ question.question_text }}</div>
+        <div class="ex-q-text bw-prose" data-md>{{ q.question_text }}</div>
+        {% if q.image %}<img class="ex-q-img" src="{{ q.image.url }}" alt="Question {{ forloop.counter }} diagram" loading="lazy">{% endif %}
 
-            {% if question.question_type == 'mcq' %}
-            <div class="option-grid" id="opts-{{ question.id }}">
-              {% if question.option_a %}
-              <label class="option-ng" id="opt-{{ question.id }}-a">
-                <input type="radio" name="question_{{ question.id }}" value="a" class="hidden-radio" style="position:absolute; opacity:0; pointer-events:none;">
-                <div class="opt-letter">A</div>
-                <div class="opt-text">{{ question.option_a }}</div>
-              </label>
-              {% endif %}
-              {% if question.option_b %}
-              <label class="option-ng" id="opt-{{ question.id }}-b">
-                <input type="radio" name="question_{{ question.id }}" value="b" class="hidden-radio" style="position:absolute; opacity:0; pointer-events:none;">
-                <div class="opt-letter">B</div>
-                <div class="opt-text">{{ question.option_b }}</div>
-              </label>
-              {% endif %}
-              {% if question.option_c %}
-              <label class="option-ng" id="opt-{{ question.id }}-c">
-                <input type="radio" name="question_{{ question.id }}" value="c" class="hidden-radio" style="position:absolute; opacity:0; pointer-events:none;">
-                <div class="opt-letter">C</div>
-                <div class="opt-text">{{ question.option_c }}</div>
-              </label>
-              {% endif %}
-              {% if question.option_d %}
-              <label class="option-ng" id="opt-{{ question.id }}-d">
-                <input type="radio" name="question_{{ question.id }}" value="d" class="hidden-radio" style="position:absolute; opacity:0; pointer-events:none;">
-                <div class="opt-letter">D</div>
-                <div class="opt-text">{{ question.option_d }}</div>
-              </label>
-              {% endif %}
-            </div>
-
-            {% elif question.question_type == 'true_false' %}
-            <div class="option-grid" id="opts-{{ question.id }}">
-              <label class="option-ng" id="opt-{{ question.id }}-true">
-                <input type="radio" name="question_{{ question.id }}" value="true" class="hidden-radio" style="position:absolute; opacity:0; pointer-events:none;">
-                <div class="opt-letter">T</div>
-                <div class="opt-text">True</div>
-              </label>
-              <label class="option-ng" id="opt-{{ question.id }}-false">
-                <input type="radio" name="question_{{ question.id }}" value="false" class="hidden-radio" style="position:absolute; opacity:0; pointer-events:none;">
-                <div class="opt-letter">F</div>
-                <div class="opt-text">False</div>
-              </label>
-            </div>
-
-            {% elif question.question_type == 'code' %}
-            <div style="margin-bottom:8px;">
-              <div style="background:#1e293b;border-radius:8px 8px 0 0;padding:8px 16px;display:flex;align-items:center;gap:8px;">
-                <div style="width:10px;height:10px;border-radius:50%;background:#ef4444;"></div>
-                <div style="width:10px;height:10px;border-radius:50%;background:#f59e0b;"></div>
-                <div style="width:10px;height:10px;border-radius:50%;background:#10b981;"></div>
-                <span style="font-size:11px;color:rgba(255,255,255,.4);margin-left:8px;">code editor</span>
+        <div class="ex-answer">
+        {% if q.question_type == "mcq" %}
+          {% for letter, text in q.display_choices %}
+          <label class="ex-opt">
+            <input type="radio" name="question_{{ q.id }}" value="{{ letter|lower }}" {% if q.saved_answer|lower == letter|lower %}checked{% endif %}>
+            <span class="ex-opt-letter">{{ forloop.counter|add:64|stringformat:"c" }}</span>
+            <span class="ex-opt-text" data-md>{{ text }}</span>
+          </label>
+          {% endfor %}
+        {% elif q.question_type == "multi_select" %}
+          <p class="bw-help bw-mt-0 bw-mb-1"><i class="fa-solid fa-list-check"></i> Select all that apply.</p>
+          {% for letter, text in q.display_choices %}
+          <label class="ex-opt">
+            <input type="checkbox" name="question_{{ q.id }}" value="{{ letter }}" {% if letter in q.saved_letters %}checked{% endif %}>
+            <span class="ex-opt-letter"><i class="fa-solid fa-check"></i></span>
+            <span class="ex-opt-text" data-md>{{ text }}</span>
+          </label>
+          {% endfor %}
+        {% elif q.question_type == "true_false" %}
+          <div class="ex-tf">
+            <label class="ex-opt"><input type="radio" name="question_{{ q.id }}" value="true" {% if q.saved_answer == "true" %}checked{% endif %}><span class="ex-opt-letter"><i class="fa-solid fa-check"></i></span><span class="ex-opt-text">True</span></label>
+            <label class="ex-opt"><input type="radio" name="question_{{ q.id }}" value="false" {% if q.saved_answer == "false" %}checked{% endif %}><span class="ex-opt-letter"><i class="fa-solid fa-xmark"></i></span><span class="ex-opt-text">False</span></label>
+          </div>
+        {% elif q.question_type == "fill_blank" %}
+          <input type="hidden" name="question_{{ q.id }}" value="{{ q.saved_answer }}" data-blank-target>
+          <div class="ex-blanks" data-blanks="{{ q.blank_count }}">
+            {% for i in "123456"|make_list %}{% if forloop.counter <= q.blank_count %}
+            <input type="text" class="bw-input ex-blank" placeholder="Blank {{ forloop.counter }}" spellcheck="false" autocapitalize="off">
+            {% endif %}{% endfor %}
+          </div>
+        {% elif q.question_type == "numeric" %}
+          <input type="text" inputmode="decimal" class="bw-input ex-num" name="question_{{ q.id }}" value="{{ q.saved_answer }}" placeholder="Enter a number">
+        {% elif q.question_type == "short_answer" %}
+          <textarea class="bw-textarea" name="question_{{ q.id }}" rows="4" placeholder="Type your answer…">{{ q.saved_answer }}</textarea>
+        {% elif q.question_type == "essay" %}
+          <textarea class="bw-textarea ex-essay" name="question_{{ q.id }}" rows="10" placeholder="Write your answer. Structure it with clear points.">{{ q.saved_answer }}</textarea>
+          <div class="bw-help"><span data-wordcount>0</span> words</div>
+        {% elif q.question_type == "code" %}
+          <div class="ex-code" data-language="{{ q.code_language|default:'python' }}">
+            <div class="ex-code-bar">
+              <span><i class="fa-solid fa-code"></i> {{ q.code_language|default:"python"|upper }}</span>
+              <div class="bw-row" style="gap:.4rem;">
+                <button type="button" class="bw-btn bw-btn-sm" data-run="tests"><i class="fa-solid fa-play"></i> Run tests</button>
+                <button type="button" class="bw-btn bw-btn-sm bw-btn-ghost" data-run="custom" title="Run with your own input"><i class="fa-solid fa-terminal"></i></button>
               </div>
-              <textarea name="question_{{ question.id }}" class="exam-textarea exam-code" placeholder="// Write your code here..." rows="12"
-                style="border-radius:0 0 8px 8px;font-family:'Courier New',monospace;font-size:14px;background:#0f172a;color:#e2e8f0;border:none;padding:16px;width:100%;resize:vertical;outline:none;"
-                onchange="markAnswered({{ forloop.counter }})"></textarea>
             </div>
-
-            {% else %}
-            <textarea name="question_{{ question.id }}" class="exam-textarea" placeholder="Type your answer here..."
-              rows="6" style="width:100%;resize:vertical;"
-              onchange="markAnswered({{ forloop.counter }})"></textarea>
+            <div class="ex-editor" data-editor></div>
+            <textarea class="ex-code-src" name="question_{{ q.id }}" spellcheck="false">{% if q.saved_answer %}{{ q.saved_answer }}{% else %}{{ q.starter_code }}{% endif %}</textarea>
+            <textarea class="bw-textarea ex-stdin" rows="2" placeholder="Custom input (stdin) for the ▶ terminal button" hidden></textarea>
+            <div class="ex-output" data-output hidden></div>
+            {% if q.public_tests %}
+            <details class="ex-tests"><summary>{{ q.public_tests|length }} example test{{ q.public_tests|length|pluralize }}</summary>
+              {% for t in q.public_tests %}<div class="ex-test"><div><b>Input</b><pre>{{ t.input|default:"(none)" }}</pre></div><div><b>Expected output</b><pre>{{ t.expected }}</pre></div></div>{% endfor %}
+            </details>
             {% endif %}
-
-            <!-- Nav buttons -->
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-top:20px;padding-top:16px;border-top:1px solid #f1f5f9;">
-              {% if not forloop.first %}
-              <button type="button" class="btn btn-gray" onclick="showQuestion({{ forloop.counter|add:'-1' }})">
-                <i class="fa-solid fa-arrow-left"></i> Previous
-              </button>
-              {% else %}
-              <span></span>
-              {% endif %}
-
-              {% if not forloop.last %}
-              <button type="button" class="btn btn-primary" onclick="showQuestion({{ forloop.counter|add:'1' }})">
-                Next <i class="fa-solid fa-arrow-right"></i>
-              </button>
-              {% else %}
-              <button type="button" class="btn btn-success" onclick="confirmSubmit()">
-                <i class="fa-solid fa-paper-plane"></i> Submit Exam
-              </button>
-              {% endif %}
-            </div>
           </div>
+        {% endif %}
         </div>
 
-      </div><!-- /question -->
+        {% if exam.is_practice %}
+        <div class="ex-practice"><button type="button" class="bw-btn bw-btn-sm" data-check="{{ q.id }}"><i class="fa-solid fa-circle-question"></i> Check answer</button><div class="ex-feedback" hidden></div></div>
+        {% endif %}
+
+        <div class="ex-q-foot">
+          <button type="button" class="bw-btn bw-btn-sm" data-prev {% if forloop.first %}disabled{% endif %}><i class="fa-solid fa-arrow-left"></i> Previous</button>
+          <button type="button" class="bw-btn bw-btn-sm bw-btn-ghost" data-clear title="Clear answer"><i class="fa-solid fa-eraser"></i> Clear</button>
+          {% if forloop.last %}
+          <button type="button" class="bw-btn bw-btn-sm bw-btn-primary" data-finish>Finish <i class="fa-solid fa-flag-checkered"></i></button>
+          {% else %}
+          <button type="button" class="bw-btn bw-btn-sm bw-btn-primary" data-next>Next <i class="fa-solid fa-arrow-right"></i></button>
+          {% endif %}
+        </div>
+      </section>
+      {% empty %}
+      <div class="bw-card bw-empty"><i class="fa-regular fa-folder-open"></i><h3>This paper has no questions yet</h3><p>Please contact your instructor.</p></div>
       {% endfor %}
-    </div>
-
-    <!-- Right Panel -->
-    <div class="exam-panel">
-
-      <!-- Question Navigator -->
-      <div class="exam-panel-card">
-        <div class="exam-panel-header"><i class="fa-solid fa-th"></i> Questions</div>
-        <div class="exam-panel-body">
-          <div class="exam-qgrid" id="questionNav">
-            {% for q in questions %}
-            <button type="button" class="exam-qbtn {% if forloop.first %}active{% endif %}" data-q="{{ forloop.counter }}" onclick="showQuestion({{ forloop.counter }})">{{ forloop.counter }}</button>
-            {% endfor %}
-          </div>
-          <div style="margin-top:14px;display:flex;flex-direction:column;gap:6px;">
-            <div style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--gray-500);">
-              <div style="width:12px;height:12px;border-radius:3px;background:#d1fae5;border:1.5px solid #10b981;"></div> Answered
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--gray-500);">
-              <div style="width:12px;height:12px;border-radius:3px;background:#2563eb;"></div> Current
-            </div>
-            <div style="display:flex;align-items:center;gap:8px;font-size:11px;color:var(--gray-500);">
-              <div style="width:12px;height:12px;border-radius:3px;background:#f8fafc;border:1.5px solid #e2e8f0;"></div> Unanswered
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Progress -->
-      <div class="exam-panel-card">
-        <div class="exam-panel-header"><i class="fa-solid fa-chart-simple"></i> Progress</div>
-        <div class="exam-panel-body">
-          <div style="text-align:center;margin-bottom:14px;">
-            <div style="font-size:36px;font-weight:800;color:var(--dark);line-height:1;" id="answeredCount">0</div>
-            <div style="font-size:12px;color:var(--gray-400);">of {{ questions|length }} answered</div>
-          </div>
-          <div class="progress-bar" style="height:8px;border-radius:4px;margin-bottom:8px;">
-            <div class="progress-fill" id="progressFill" style="width:0%;border-radius:4px;transition:width .4s ease;"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Exam Info -->
-      <div class="exam-panel-card">
-        <div class="exam-panel-header"><i class="fa-solid fa-circle-info"></i> Exam Info</div>
-        <div class="exam-panel-body" style="padding:0 18px;">
-          <div class="exam-meta-row"><span>Questions</span><strong>{{ questions|length }}</strong></div>
-          <div class="exam-meta-row"><span>Total Marks</span><strong>{{ exam.total_marks }}</strong></div>
-          <div class="exam-meta-row"><span>Pass Mark</span><strong>{{ exam.passing_marks }}</strong></div>
-          <div class="exam-meta-row"><span>Duration</span><strong>{{ exam.duration_minutes }} min</strong></div>
-        </div>
-      </div>
-
-      <!-- Submit -->
-      <button type="button" class="btn btn-success" style="width:100%;padding:13px;" onclick="confirmSubmit()">
-        <i class="fa-solid fa-paper-plane"></i> Submit Exam
-      </button>
-
-    </div>
-  </div>
-</form>
+    </form>
+  </main>
 </div>
 
-<!-- Submit Modal -->
-<div id="submitModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9999;align-items:center;justify-content:center;backdrop-filter:blur(4px);">
-  <div style="background:#fff;border-radius:16px;padding:36px 32px;max-width:400px;width:90%;box-shadow:0 24px 64px rgba(0,0,0,.4);text-align:center;">
-    <div style="width:64px;height:64px;border-radius:50%;background:#fef3c7;display:flex;align-items:center;justify-content:center;margin:0 auto 20px;">
-      <i class="fa-solid fa-paper-plane" style="font-size:28px;color:#d97706;"></i>
+<!-- Submit modal -->
+<div class="ex-modal" id="submitModal" hidden>
+  <div class="ex-modal-card bw-card">
+    <h2 class="bw-h3"><i class="fa-solid fa-paper-plane" style="color:var(--bw-blue-2);"></i> Submit your paper?</h2>
+    <div class="ex-summary">
+      <div><b id="sumAnswered">0</b><span>answered</span></div>
+      <div><b id="sumBlank">0</b><span>unanswered</span></div>
+      <div><b id="sumFlagged">0</b><span>flagged</span></div>
     </div>
-    <h3 style="font-size:20px;font-weight:800;color:#0f172a;margin-bottom:8px;">Submit Exam?</h3>
-    <p style="font-size:13px;color:#64748b;line-height:1.6;margin-bottom:24px;">
-      You have answered <strong id="modalAnswered">0</strong> of <strong>{{ questions|length }}</strong> questions.<br>
-      This cannot be undone.
-    </p>
-    <div style="display:flex;gap:12px;">
-      <button type="button" class="btn btn-gray" style="flex:1;" onclick="closeModal()">
-        <i class="fa-solid fa-arrow-left"></i> Continue
-      </button>
-      <button type="button" class="btn btn-success" style="flex:1;" id="submitNowBtn" onclick="submitExam()">
-        <i class="fa-solid fa-paper-plane"></i> Submit Now
-      </button>
+    <p class="bw-muted bw-text-sm" id="sumWarn">You cannot change your answers after submitting.</p>
+    <div class="bw-row" style="justify-content:flex-end;">
+      <button class="bw-btn" id="cancelSubmit">Keep working</button>
+      <button class="bw-btn bw-btn-primary" id="confirmSubmit"><i class="fa-solid fa-check"></i> Submit now</button>
     </div>
   </div>
 </div>
 
-<!-- Grading Overlay -->
-<div id="gradingOverlay" style="display:none;position:fixed;inset:0;background:rgba(15,23,42,.92);z-index:10000;align-items:center;justify-content:center;backdrop-filter:blur(6px);">
-  <div style="text-align:center;color:#fff;">
-    <div id="gradingSpinner" style="width:72px;height:72px;border-radius:50%;border:5px solid rgba(255,255,255,.15);border-top-color:#2563eb;animation:spin .7s linear infinite;margin:0 auto 28px;"></div>
-    <div id="gradingMsg" style="font-size:22px;font-weight:800;margin-bottom:10px;">Examinator is Grading…</div>
-    <div id="gradingSub" style="font-size:14px;color:rgba(255,255,255,.55);">Analysing your answers</div>
-    <!-- Ready state (hidden initially) -->
-    <div id="gradingReady" style="display:none;">
-      <div style="width:72px;height:72px;border-radius:50%;background:#d1fae5;display:flex;align-items:center;justify-content:center;margin:0 auto 24px;">
-        <i class="fa-solid fa-circle-check" style="font-size:36px;color:#10b981;"></i>
-      </div>
-      <div style="font-size:22px;font-weight:800;margin-bottom:8px;color:#34d399;">Report Ready!</div>
-      <div style="font-size:14px;color:rgba(255,255,255,.6);margin-bottom:20px;">Your results are ready for download</div>
-      <div style="font-size:12px;color:rgba(255,255,255,.35);">Redirecting to your report…</div>
-    </div>
+<!-- Fullscreen gate -->
+<div class="ex-modal" id="fsGate" hidden>
+  <div class="ex-modal-card bw-card bw-center">
+    <i class="fa-solid fa-expand" style="font-size:2rem;color:var(--bw-blue-2);"></i>
+    <h2 class="bw-h3 bw-mt-2">Full-screen is required</h2>
+    <p class="bw-muted">This exam must be written in full-screen mode. Leaving full-screen is recorded.</p>
+    <button class="bw-btn bw-btn-primary bw-btn-lg" id="enterFs">Enter full-screen</button>
   </div>
 </div>
-<style>
-@keyframes spin { to { transform: rotate(360deg); } }
-</style>
 
-{% endblock %}
+<!-- Submitting overlay -->
+<div class="ex-modal" id="submitting" hidden>
+  <div class="ex-modal-card bw-card bw-center">
+    <div class="ex-spinner"></div>
+    <h2 class="bw-h3 bw-mt-2">Submitting &amp; marking…</h2>
+    <p class="bw-muted bw-text-sm">Objective questions are marked instantly; written and code answers are checked by the AI grader. Please don't close this page.</p>
+  </div>
+</div>
 
-{% block extra_js %}
-<script>
-// @ts-nocheck
-(function () {
-'use strict';
-
-/* ── Constants ─────────────────────────────────────────────────── */
-const TOTAL_QUESTIONS  = {{ questions|length }};
-const DURATION_SECONDS = {{ exam.duration_minutes }} * 60;
-const ATTEMPT_ID       = {{ attempt.id }};
-const EXAM_ID          = {{ exam.id }};
-const AUTOSAVE_URL     = "{% url 'siteapp:autosave_exam' exam.id %}";
-const SUBMIT_URL       = "{% url 'siteapp:submit_exam' exam.id %}";
-const CSRF_TOKEN       = document.querySelector('[name=csrfmiddlewaretoken]').value;
-
-/* ── State ─────────────────────────────────────────────────────── */
-let answered  = {};   // qIndex (1-based) → true
-let currentQ  = 1;
-let timeLeft  = DURATION_SECONDS;
-let submitted = false;
-
-/* ── Maps question DB pk → 1-based loop index ───────────────────── */
-const Q_ID_TO_IDX = {
-  {% for q in questions %}"{{ q.id }}": {{ forloop.counter }},
-  {% endfor %}
-};
-
-/* ══════════════════════════════════════════════════════════════════
-   Wire MCQ / True-False option selection.
-   We listen on the <label> click — NOT the radio change — because
-   pointer-events:none on the hidden radio prevents the change event
-   from firing in most browsers when the label is clicked.
-   We programmatically set radio.checked=true so that FormData picks
-   up the answer when the form is submitted.
-   ══════════════════════════════════════════════════════════════════ */
-document.querySelectorAll('.option-grid').forEach(function (grid) {
-  grid.querySelectorAll('label.option-ng').forEach(function (label) {
-    label.addEventListener('click', function (e) {
-      e.preventDefault(); /* Stop default label→radio activation */
-
-      var radio = label.querySelector('input[type="radio"]');
-      if (!radio) return;
-
-      /* Deselect all sibling labels in this grid */
-      grid.querySelectorAll('label.option-ng').forEach(function (lbl) {
-        lbl.classList.remove('selected');
-        var r = lbl.querySelector('input[type="radio"]');
-        if (r) r.checked = false;
-      });
-
-      /* Check this radio and highlight its label */
-      radio.checked = true;
-      label.classList.add('selected');
-
-      /* Extract question id from the radio name: "question_<id>" */
-      var qId = radio.name.replace('question_', '');
-      var val = radio.value;
-      var idx = Q_ID_TO_IDX[qId];
-
-      markAnswered(idx);
-      autosave(qId, val);
-    });
-  });
-});
-
-/* ── Question navigation ────────────────────────────────────────── */
-function showQuestion(n) {
-  document.querySelectorAll('[id^="question-"]').forEach(function (el) {
-    el.style.display = 'none';
-  });
-  var q = document.getElementById('question-' + n);
-  if (q) q.style.display = 'block';
-  currentQ = n;
-
-  document.querySelectorAll('.exam-qbtn').forEach(function (btn) {
-    btn.classList.remove('active');
-  });
-  var btn = document.querySelector('.exam-qbtn[data-q="' + n + '"]');
-  if (btn) btn.classList.add('active');
-
-  window.scrollTo({ top: 56, behavior: 'smooth' });
-}
-/* Expose to global scope so onclick= attributes can call them */
-window.showQuestion = showQuestion;
-
-/* ── Mark answered + update all progress indicators ─────────────── */
-function markAnswered(qNum) {
-  if (!qNum) return;
-  answered[qNum] = true;
-  var btn = document.querySelector('.exam-qbtn[data-q="' + qNum + '"]');
-  if (btn) btn.classList.add('answered');
-  updateProgress();
-}
-window.markAnswered = markAnswered;
-
-function updateProgress() {
-  var count = Object.keys(answered).length;
-  document.getElementById('answeredCount').textContent  = count;
-  document.getElementById('headerProgress').textContent = count;
-  var pct = (count / TOTAL_QUESTIONS) * 100;
-  document.getElementById('progressFill').style.width   = pct + '%';
-  document.getElementById('topProgressBar').style.width = pct + '%';
-}
-
-/* ── Autosave ────────────────────────────────────────────────────── */
-function autosave(questionId, answerText) {
-  if (submitted) return;
-  var body = new URLSearchParams({
-    question_id:         questionId,
-    answer_text:         answerText,
-    attempt_id:          ATTEMPT_ID,
-    csrfmiddlewaretoken: CSRF_TOKEN,
-  });
-  fetch(AUTOSAVE_URL, {
-    method:  'POST',
-    headers: { 'X-Requested-With': 'XMLHttpRequest' },
-    body:    body,
-  })
-  .then(function (r) { return r.json(); })
-  .then(function (data) {
-    if (data.saved) {
-      var idx = Q_ID_TO_IDX[String(questionId)];
-      if (idx) {
-        var nb = document.querySelector('.exam-qbtn[data-q="' + idx + '"]');
-        if (nb) {
-          nb.style.boxShadow = '0 0 0 3px #10b981';
-          setTimeout(function () { nb.style.boxShadow = ''; }, 800);
-        }
-      }
-    }
-  })
-  .catch(function () { /* silent — answers re-sent on final submit */ });
-}
-
-/* ── Wire textarea autosave (essay / short_answer / code) ─────────── */
-var saveTimers = {};
-document.querySelectorAll('textarea[name^="question_"]').forEach(function (ta) {
-  var qId = ta.name.replace('question_', '');
-  ta.addEventListener('input', function () {
-    var idx = Q_ID_TO_IDX[qId];
-    if (idx && !answered[idx]) markAnswered(idx);
-
-    clearTimeout(saveTimers[qId]);
-    saveTimers[qId] = setTimeout(function () {
-      if (ta.value.trim()) autosave(qId, ta.value);
-    }, 800);
-  });
-});
-
-/* ── Submit modal ────────────────────────────────────────────────── */
-function confirmSubmit() {
-  document.getElementById('modalAnswered').textContent = Object.keys(answered).length;
-  document.getElementById('submitModal').style.display = 'flex';
-}
-window.confirmSubmit = confirmSubmit;
-
-function closeModal() {
-  document.getElementById('submitModal').style.display = 'none';
-}
-window.closeModal = closeModal;
-
-/* ── Final submission ────────────────────────────────────────────── */
-function submitExam() {
-  if (submitted) return;
-  submitted = true;
-
-  var submitBtn = document.getElementById('submitNowBtn');
-  if (submitBtn) submitBtn.disabled = true;
-
-  document.getElementById('submitModal').style.display    = 'none';
-  document.getElementById('gradingOverlay').style.display = 'flex';
-  clearInterval(timerInterval);
-
-  var form     = document.getElementById('examForm');
-  var formData = new FormData(form);
-  formData.set('submit', 'true');
-  formData.set('attempt_id', ATTEMPT_ID);
-
-  fetch(SUBMIT_URL, {
-    method:  'POST',
-    body:    formData,
-    headers: { 'X-Requested-With': 'XMLHttpRequest' },
-  })
-  .then(function (res) { return res.json(); })
-  .then(function (data) {
-    showGradingReady(data.redirect_url || '/student/results/');
-  })
-  .catch(function () {
-    /* Network error — fall back to plain form POST */
-    submitted = false;
-    form.submit();
-  });
-}
-window.submitExam = submitExam;
-
-/* ── Grading overlay → ready state ──────────────────────────────── */
-function showGradingReady(url) {
-  var spinner = document.getElementById('gradingSpinner');
-  var msg     = document.getElementById('gradingMsg');
-  var sub     = document.getElementById('gradingSub');
-  var ready   = document.getElementById('gradingReady');
-
-  if (spinner) spinner.style.display = 'none';
-  if (msg)     msg.style.display     = 'none';
-  if (sub)     sub.style.display     = 'none';
-  if (ready)   ready.style.display   = 'block';
-
-  setTimeout(function () { window.location.href = url; }, 1000);
-}
-
-/* ── Timer ───────────────────────────────────────────────────────── */
-var timerPill    = document.getElementById('examTimerPill');
-var timerDisplay = document.getElementById('timerDisplay');
-
-var timerInterval = setInterval(function () {
-  timeLeft--;
-  var min = Math.floor(timeLeft / 60);
-  var sec = timeLeft % 60;
-  timerDisplay.textContent = min + ':' + String(sec).padStart(2, '0');
-
-  timerPill.classList.remove('warning', 'danger');
-  if (timeLeft <= 300 && timeLeft > 60) timerPill.classList.add('warning');
-  if (timeLeft <= 60)                   timerPill.classList.add('danger');
-  if (timeLeft <= 0) { clearInterval(timerInterval); submitExam(); }
-}, 1000);
-
-/* ── Keyboard navigation ─────────────────────────────────────────── */
-document.addEventListener('keydown', function (e) {
-  if (e.key === 'ArrowRight' && currentQ < TOTAL_QUESTIONS) showQuestion(currentQ + 1);
-  if (e.key === 'ArrowLeft'  && currentQ > 1)               showQuestion(currentQ - 1);
-});
-
-/* ── Prevent accidental leave ───────────────────────────────────── */
-window.addEventListener('beforeunload', function (e) {
-  if (!submitted) { e.preventDefault(); e.returnValue = ''; }
-});
-
-})();
-</script>
-{% endblock %}
+{{ config|json_script:"exam-config" }}
+<script src="{% static 'v3/bw.js' %}"></script>
+<script src="{% static 'v3/exam.js' %}"></script>
+</body>
+</html>

@@ -67,7 +67,7 @@ def api_notifications_mark_all_read(request):
 @require_GET
 def api_tutor_get_conversation(request):
     """Get or create a tutor conversation for the user."""
-    conversation, created = TutorConversation.objects.get_or_create(user=request.user)
+    conversation = TutorConversation.objects.filter(user=request.user).order_by('-updated_at').first() or TutorConversation.objects.create(user=request.user)
     messages = conversation.messages.all().order_by("timestamp")
     message_data = [
         {
@@ -97,7 +97,7 @@ def api_tutor_send_message(request):
     except (ValueError, json.JSONDecodeError):
         return JsonResponse({"error": "Invalid request data"}, status=400)
 
-    conversation, _ = TutorConversation.objects.get_or_create(user=request.user)
+    conversation = TutorConversation.objects.filter(user=request.user).order_by('-updated_at').first() or TutorConversation.objects.create(user=request.user)
 
     # Save user message
     user_msg = TutorMessage.objects.create(

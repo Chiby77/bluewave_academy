@@ -1,0 +1,85 @@
+{% extends "siteapp/admin/base_admin.html" %}
+{% block title %}Live Monitor — {{ exam.title }}{% endblock %}
+{% block nav_exams %}active{% endblock %}
+{% block page_title %}Live Exam Monitor{% endblock %}
+{% block page_subtitle %}{{ exam.title }}{% endblock %}
+{% block extra_css %}
+<style>
+  .mon-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:16px; }
+  .mon-stat { background:#fff; border:1px solid #e5e7eb; border-radius:14px; padding:14px 16px; }
+  .mon-stat b { font-size:26px; display:block; }
+  .mon-stat span { font-size:12px; color:#64748b; }
+  table.mon { width:100%; border-collapse:collapse; font-size:13px; }
+  table.mon th, table.mon td { padding:10px; border-bottom:1px solid #f1f5f9; text-align:left; vertical-align:top; }
+  table.mon th { font-size:11px; text-transform:uppercase; color:#64748b; letter-spacing:.04em; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:700; }
+  .pill.warn { background:#fef3c7; color:#92400e; } .pill.bad { background:#fee2e2; color:#991b1b; } .pill.ok { background:#dcfce7; color:#166534; }
+  .bar { height:6px; background:#e5e7eb; border-radius:4px; overflow:hidden; min-width:80px; } .bar i { display:block; height:100%; background:#2563eb; }
+  .ev { font-size:11px; color:#64748b; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div class="page-header-left"><h2><span class="pill ok" id="liveDot">● LIVE</span> {{ exam.title }}</h2><p>Refreshes every 10 seconds · results visibility: {{ exam.get_results_visibility_display }}</p></div>
+  <div class="page-header-actions">
+    <form method="post" action="{% url 'siteapp:exam_release_results' exam.id %}" style="display:inline;">{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}">
+      <button class="btn {% if exam.results_released %}btn-gray{% else %}btn-success{% endif %}" type="submit"><i class="fa-solid fa-bullhorn"></i> {% if exam.results_released %}Hide results{% else %}Release results{% endif %}</button></form>
+    <form method="post" action="{% url 'siteapp:exam_regrade_all' exam.id %}" style="display:inline;" onsubmit="return confirm('Re-grade every submitted attempt? This can take a while.');">{% csrf_token %}
+      <button class="btn btn-gray" type="submit"><i class="fa-solid fa-rotate"></i> Re-grade all</button></form>
+    <form method="post" action="{% url 'siteapp:exam_duplicate' exam.id %}" style="display:inline;">{% csrf_token %}
+      <button class="btn btn-gray" type="submit"><i class="fa-regular fa-copy"></i> Duplicate</button></form>
+    <a href="{% url 'siteapp:edit_exam' exam.id %}" class="btn btn-gray"><i class="fa-solid fa-arrow-left"></i> Back</a>
+  </div>
+</div>
+<div class="mon-stats">
+  <div class="mon-stat"><b id="sLive">–</b><span>Writing now</span></div>
+  <div class="mon-stat"><b id="sDone">–</b><span>Submitted</span></div>
+  <div class="mon-stat"><b id="sFlag">–</b><span>Students with tab switches</span></div>
+</div>
+<div class="card"><div class="card-header"><h3>In progress</h3></div><div class="card-body" style="overflow-x:auto;">
+  <table class="mon"><thead><tr><th>Student</th><th>Progress</th><th>Time left</th><th>Proctoring</th><th>Actions</th></tr></thead><tbody id="liveRows"><tr><td colspan="5">Loading…</td></tr></tbody></table>
+</div></div>
+<div class="card" style="margin-top:16px;"><div class="card-header"><h3>Recently submitted</h3></div><div class="card-body" style="overflow-x:auto;">
+  <table class="mon"><thead><tr><th>Student</th><th>Score</th><th>%</th><th>Tab switches</th><th>Submitted</th><th></th></tr></thead><tbody id="doneRows"></tbody></table>
+</div></div>
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {
+  var dataUrl = "{% url 'siteapp:exam_monitor_data' exam.id %}";
+  var actionBase = "{% url 'siteapp:exam_attempt_action' 0 %}".replace(/0\/$/, '');
+  var csrf = (document.cookie.match(/csrftoken=([^;]+)/) || [])[1] || '';
+  function esc(s) { var d = document.createElement('div'); d.textContent = s == null ? '' : s; return d.innerHTML; }
+  function fmt(sec) { if (sec == null) return 'untimed'; var m = Math.floor(sec / 60), s = sec % 60; return m + 'm ' + (s < 10 ? '0' : '') + s + 's'; }
+  function act(id, action, extra) {
+    var fd = new FormData(); fd.append('action', action); if (extra) Object.keys(extra).forEach(function (k) { fd.append(k, extra[k]); });
+    return fetch(actionBase + id + '/', { method: 'POST', body: fd, headers: { 'X-CSRFToken': csrf } }).then(function (r) { return r.json(); }).then(load);
+  }
+  window.bwAct = act;
+  function load() {
+    fetch(dataUrl).then(function (r) { return r.json(); }).then(function (d) {
+      document.getElementById('sLive').textContent = d.in_progress;
+      document.getElementById('sDone').textContent = d.submitted;
+      document.getElementById('sFlag').textContent = d.live.filter(function (x) { return x.tab_switches > 0; }).length;
+      var rows = d.live.map(function (a) {
+        var pct = a.total ? Math.round(a.answered / a.total * 100) : 0;
+        var tab = a.tab_switches >= 3 ? 'bad' : a.tab_switches ? 'warn' : 'ok';
+        var ev = (a.events || []).map(function (e) { return esc(e.t.slice(11) + ' ' + e.k); }).join(' · ');
+        return '<tr><td><strong>' + esc(a.student) + '</strong><br><span class="ev">' + esc(a.student_id || '') + ' ' + esc(a.ip) + '</span></td>' +
+          '<td>' + a.answered + '/' + a.total + '<div class="bar"><i style="width:' + pct + '%"></i></div>' + (a.flags ? '<span class="ev">' + a.flags + ' flagged</span>' : '') + '</td>' +
+          '<td>' + fmt(a.remaining) + '</td>' +
+          '<td><span class="pill ' + tab + '">' + a.tab_switches + ' switches</span><div class="ev">' + ev + '</div></td>' +
+          '<td><button class="btn btn-sm btn-gray" onclick="bwAct(' + a.id + ',\'extend\',{minutes:10})">+10 min</button> ' +
+          '<button class="btn btn-sm btn-danger" onclick="if(confirm(\'Submit this attempt now?\'))bwAct(' + a.id + ',\'submit\')">Submit</button></td></tr>';
+      });
+      document.getElementById('liveRows').innerHTML = rows.join('') || '<tr><td colspan="5" style="color:#64748b;">Nobody is writing right now.</td></tr>';
+      document.getElementById('doneRows').innerHTML = d.recent.map(function (a) {
+        return '<tr><td>' + esc(a.student) + (a.auto ? ' <span class="pill warn">auto</span>' : '') + '</td><td>' + esc(a.score) + '</td><td>' + esc(a.pct) + '%</td><td>' + a.tab_switches + '</td><td class="ev">' + esc((a.when || '').replace('T', ' ').slice(0, 16)) + '</td>' +
+          '<td><button class="btn btn-sm btn-gray" onclick="bwAct(' + a.id + ',\'regrade\')">Re-grade</button></td></tr>';
+      }).join('') || '<tr><td colspan="6" style="color:#64748b;">No submissions yet.</td></tr>';
+    }).catch(function () { document.getElementById('liveDot').className = 'pill bad'; });
+  }
+  load(); setInterval(load, 10000);
+})();
+</script>
+{% endblock %}

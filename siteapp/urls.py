@@ -8,6 +8,9 @@ from . import tutorial_views
 from . import api_views
 from . import api_auth
 from . import api_mobile
+from . import exam_views
+from . import features_views
+from . import admin_exam_tools
 from .forms import CustomPasswordResetForm, CustomSetPasswordForm
 
 app_name = "siteapp"
@@ -20,7 +23,7 @@ urlpatterns = [
     path("about/", views.about, name="about"),
     path("terms-of-service/", views.terms_of_service, name="terms_of_service"),
     path("privacy-policy/", views.privacy_policy, name="privacy_policy"),
-    path("downloads/", views.downloads, name="downloads"),
+    path("downloads/", features_views.downloads, name="downloads"),
     path("contact/", views.contact, name="contact"),
     # Blog Pages
     path("blog/", views.blog_list, name="blog"),
@@ -66,25 +69,28 @@ urlpatterns = [
     path("student/profile/edit/", views.edit_profile, name="edit_profile"),
     path("student/logout-page/", views.logout_page, name="logout_page"),
     # Exams
-    path("student/exams/", views.exam_list, name="exam_list"),  # Main exam list
-    path("student/exam/<int:exam_id>/", views.exam_detail, name="exam_detail"),
-    path("student/exam/<int:exam_id>/take/", views.take_exam, name="take_exam"),
-    path("student/exam/<int:exam_id>/submit/", views.submit_exam, name="submit_exam"),
-    path("student/exam/<int:exam_id>/autosave/", views.autosave_exam, name="autosave_exam"),
+    path("student/exams/", exam_views.exam_list, name="exam_list"),  # Main exam list
+    path("student/exam/<int:exam_id>/", exam_views.exam_detail, name="exam_detail"),
+    path("student/exam/<int:exam_id>/take/", exam_views.take_exam, name="take_exam"),
+    path("student/exam/<int:exam_id>/submit/", exam_views.submit_exam, name="submit_exam"),
+    path("student/exam/<int:exam_id>/autosave/", exam_views.autosave_exam, name="autosave_exam"),
+    path("student/exam/attempt/<int:attempt_id>/proctor/", exam_views.exam_proctor, name="exam_proctor"),
+    path("student/exam/attempt/<int:attempt_id>/run/", exam_views.exam_run_code, name="exam_run_code"),
+    path("student/exam/attempt/<int:attempt_id>/check/", exam_views.exam_check_answer, name="exam_check_answer"),
     path(
         "student/exam/results/<int:attempt_id>/",
-        views.exam_results,
+        exam_views.exam_results,
         name="exam_results",
     ),
     path(
         "student/exam/results/<int:attempt_id>/report/",
         views.download_exam_report,
-        name="download_report",
+        name="student_download_report",
     ),
     # Downloads
     path(
         "student/download/<int:resource_id>/",
-        views.download_resource,
+        features_views.download_file,
         name="download_resource",
     ),
     # Announcements (AJAX partial endpoint kept for backward compatibility)
@@ -318,6 +324,55 @@ urlpatterns = [
     path("administration/courses/<int:course_id>/delete/", admin_views.admin_course_delete, name="admin_course_delete"),
     path("administration/courses/<int:course_id>/toggle/", admin_views.admin_course_toggle_status, name="admin_course_toggle"),
     path("administration/courses/<int:course_id>/reorder/", admin_views.admin_course_reorder_lessons, name="admin_course_reorder"),
+
+    # ==================== v3: LIVE CLASSES & PRIVATE LESSONS ====================
+    path("live/", features_views.live_sessions, name="live_sessions"),
+    path("live/room/<slug:room_code>/", features_views.live_room, name="live_room"),
+    path("live/room/<slug:room_code>/end/", features_views.live_end, name="live_end"),
+    path("live/private-lessons/", features_views.lesson_request, name="lesson_request"),
+    path("administration/live/new/", features_views.live_session_form, name="live_session_create"),
+    path("administration/live/<int:session_id>/edit/", features_views.live_session_form, name="live_session_edit"),
+    path("administration/live/<slug:room_code>/attendance/", features_views.live_attendance, name="live_attendance"),
+    path("administration/private-lessons/", features_views.admin_lesson_requests, name="admin_lesson_requests"),
+
+    # ==================== v3: CODE IDE ====================
+    path("ide/", features_views.ide, name="ide"),
+    path("ide/s/<str:share_id>/", features_views.ide, name="ide_share"),
+    path("ide/run/", features_views.ide_run, name="ide_run"),
+    path("ide/save/", features_views.ide_save, name="ide_save"),
+    path("ide/ai/", features_views.ide_ai, name="ide_ai"),
+
+    # ==================== v3: AI DIAGRAM STUDIO ====================
+    path("diagrams/", features_views.diagram_studio, name="diagram_studio"),
+    path("diagrams/d/<str:share_id>/", features_views.diagram_studio, name="diagram_share"),
+    path("diagrams/generate/", features_views.diagram_generate, name="diagram_generate"),
+    path("diagrams/save/", features_views.diagram_save, name="diagram_save"),
+
+    # ==================== v3: COMMUNITY ====================
+    path("community/", features_views.community, name="community"),
+    path("community/new/", features_views.community_new, name="community_new"),
+    path("community/vote/", features_views.community_vote, name="community_vote"),
+    path("community/reply/<int:reply_id>/accept/", features_views.community_accept, name="community_accept"),
+    path("community/<slug:slug>/", features_views.community_post, name="community_post"),
+    path("community/<slug:slug>/reply/", features_views.community_reply, name="community_reply"),
+    path("community/<slug:slug>/ai/", features_views.community_ai_answer, name="community_ai_answer"),
+    path("community/<slug:slug>/moderate/", features_views.community_moderate, name="community_moderate"),
+
+    # ==================== v3: AI TUTOR ====================
+    path("student/tutor/", features_views.tutor, name="tutor"),
+    path("student/tutor/chat/", features_views.tutor_chat, name="tutor_chat"),
+    path("student/tutor/reset/", features_views.tutor_reset, name="tutor_reset"),
+
+    # ==================== v3: ADMIN EXAM TOOLS & DOWNLOADS ====================
+    path("administration/exam/<int:exam_id>/ai-generate/", admin_exam_tools.exam_ai_generate, name="exam_ai_generate"),
+    path("administration/exam/<int:exam_id>/import/", admin_exam_tools.exam_import_questions, name="exam_import_questions"),
+    path("administration/exam/<int:exam_id>/monitor/", admin_exam_tools.exam_monitor, name="exam_monitor"),
+    path("administration/exam/<int:exam_id>/monitor/data/", admin_exam_tools.exam_monitor_data, name="exam_monitor_data"),
+    path("administration/exam/<int:exam_id>/release/", admin_exam_tools.exam_release_results, name="exam_release_results"),
+    path("administration/exam/<int:exam_id>/duplicate/", admin_exam_tools.exam_duplicate, name="exam_duplicate"),
+    path("administration/exam/<int:exam_id>/regrade-all/", admin_exam_tools.exam_regrade_all, name="exam_regrade_all"),
+    path("administration/exam-attempt/<int:attempt_id>/", admin_exam_tools.exam_attempt_action, name="exam_attempt_action"),
+    path("administration/downloads/", features_views.admin_downloads, name="admin_downloads"),
 
     # ==================== MOBILE API ====================
     path("api/mobile/auth/login/", api_auth.api_login, name="mobile_api_login"),

@@ -1,0 +1,32 @@
+{% extends base_template %}
+{% block title %}Ask the community — Bluewave Academy{% endblock %}
+{% block nav_community %}active{% endblock %}
+{% block page_title %}Ask the community{% endblock %}
+{% block page_subtitle %}Classmates, tutors and Bluewave AI can answer{% endblock %}
+{% block content %}
+<div class="bw-split">
+  <form method="post" class="bw-card bw-card-pad">{% csrf_token %}
+    <label class="bw-field"><span class="bw-label">Title</span><input class="bw-input" name="title" required minlength="8" maxlength="200" value="{{ prefill.title }}" placeholder="e.g. Why does my VB.NET loop skip the last array element?"></label>
+    <div class="bw-grid bw-grid-2">
+      <label class="bw-field"><span class="bw-label">Category</span><select class="bw-select" name="category">{% for v, l in categories %}<option value="{{ v }}" {% if prefill.category == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></label>
+      <label class="bw-field"><span class="bw-label">Tags (comma separated)</span><input class="bw-input" name="tags" placeholder="python, loops, a-level"></label>
+    </div>
+    <label class="bw-field"><span class="bw-label">Details</span><textarea class="bw-textarea" name="body" rows="8" required minlength="15" placeholder="What are you trying to do? What did you try? What happened?"></textarea><span class="bw-help">Markdown supported.</span></label>
+    <details class="bw-mb-2"><summary class="bw-label" style="cursor:pointer;">Attach code (optional)</summary>
+      <select class="bw-select bw-mt-1" name="code_language" style="max-width:260px;"><option value="">Language…</option>{% for k, l in languages %}<option value="{{ k }}">{{ l }}</option>{% endfor %}</select>
+      <textarea class="bw-textarea bw-mono bw-mt-1" name="code" rows="10" spellcheck="false" placeholder="Paste your code here"></textarea>
+    </details>
+    <label class="bw-chip bw-mb-2" style="display:inline-flex;"><input type="checkbox" name="ask_ai" checked> <i class="fa-solid fa-robot"></i> Ask Bluewave AI for an instant first answer</label>
+    <div class="bw-row" style="justify-content:flex-end;"><a class="bw-btn" href="{% url 'siteapp:community' %}">Cancel</a><button class="bw-btn bw-btn-primary" type="submit" onclick="this.innerHTML='<i class=\'fa-solid fa-spinner fa-spin\'></i> Posting…'"><i class="fa-solid fa-paper-plane"></i> Post</button></div>
+  </form>
+  <aside class="bw-card bw-card-pad bw-text-sm">
+    <h3 class="bw-h3 bw-mb-1">Community rules</h3>
+    <ul style="padding-left:1.1rem;margin:0;line-height:1.9;">
+      <li>Be respectful — no insults or spam.</li>
+      <li>Don't post live exam questions or answers.</li>
+      <li>Share what you tried; people help more.</li>
+      <li>Accept the answer that solved it ✔.</li>
+    </ul>
+  </aside>
+</div>
+{% endblock %}

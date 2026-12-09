@@ -1,164 +1,92 @@
 {% extends "siteapp/student/base_student.html" %}
-{% load static %}
-
-{% block title %}Exam Centre — Bluewave Academy{% endblock %}
+{% block title %}Exams & Tests — Bluewave Academy{% endblock %}
 {% block nav_exams %}active{% endblock %}
-{% block page_title %}Exam Centre{% endblock %}
-{% block page_subtitle %}Browse and take your assigned exams{% endblock %}
+{% block page_title %}Exams &amp; Tests{% endblock %}
+{% block page_subtitle %}Timed exams, class tests, quick quizzes and practice papers{% endblock %}
+
+{% block extra_css %}
+<style>
+  .xl-card { padding:1.15rem; display:flex; flex-direction:column; gap:.75rem; height:100%; box-sizing:border-box; }
+  .xl-card h3 { font-size:1.02rem; margin:0; letter-spacing:-.01em; }
+  .xl-meta { display:flex; flex-wrap:wrap; gap:.9rem; font-size:.8rem; color:var(--bw-muted); }
+  .xl-meta i { margin-right:.3rem; }
+  .xl-foot { margin-top:auto; display:flex; align-items:center; justify-content:space-between; gap:.5rem; padding-top:.75rem; border-top:1px solid var(--bw-line-2); }
+  .xl-type { width:40px; height:40px; border-radius:12px; display:grid; place-items:center; flex-shrink:0; }
+</style>
+{% endblock %}
 
 {% block content %}
-
-<!-- Hero Banner -->
-<div class="exam-hero" style="margin-bottom:24px;">
-  <div style="position:relative;z-index:1;">
-    <div class="exam-hero-badge"><i class="fa-solid fa-graduation-cap"></i> Bluewave Academy</div>
-    <h2 class="exam-hero-title">Exam Centre</h2>
-    <div class="exam-hero-meta">
-      <div class="exam-hero-meta-item"><i class="fa-solid fa-file-alt"></i> {{ exams|length }} exam{% if exams|length != 1 %}s{% endif %} available</div>
-      <div class="exam-hero-meta-item"><i class="fa-solid fa-robot"></i> AI-powered grading</div>
-      <div class="exam-hero-meta-item"><i class="fa-solid fa-shield-halved"></i> Secure assessments</div>
-    </div>
-    <div class="exam-hero-cta">
-      <a href="{% url 'siteapp:student_results' %}" class="btn-hero-outline">
-        <i class="fa-solid fa-chart-bar"></i> My Results
-      </a>
-    </div>
-  </div>
+<div class="bw-grid bw-grid-4 bw-mb-3">
+  <div class="bw-card bw-stat"><div class="bw-stat-icon bw-tint-blue"><i class="fa-solid fa-file-pen"></i></div><div class="bw-stat-value">{{ exams|length }}</div><div class="bw-stat-label">open for you</div></div>
+  <div class="bw-card bw-stat"><div class="bw-stat-icon bw-tint-green"><i class="fa-solid fa-chart-simple"></i></div><div class="bw-stat-value">{% if stats.avg %}{{ stats.avg|floatformat:0 }}%{% else %}–{% endif %}</div><div class="bw-stat-label">average score</div></div>
+  <div class="bw-card bw-stat"><div class="bw-stat-icon bw-tint-amber"><i class="fa-solid fa-trophy"></i></div><div class="bw-stat-value">{% if stats.best %}{{ stats.best|floatformat:0 }}%{% else %}–{% endif %}</div><div class="bw-stat-label">best score</div></div>
+  <div class="bw-card bw-stat"><div class="bw-stat-icon bw-tint-violet"><i class="fa-solid fa-code"></i></div><div class="bw-stat-value"><a href="{% url 'siteapp:ide' %}" style="text-decoration:none;">IDE →</a></div><div class="bw-stat-label">practise code before a paper</div></div>
 </div>
 
-<!-- Filter Bar -->
-<div class="card" style="margin-bottom:24px;">
-  <div class="card-body" style="padding:16px 20px;">
-    <div style="display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;">
-
-      <!-- Category -->
-      <div style="flex:1;min-width:200px;">
-        <div style="font-size:11px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;">Category</div>
-        <div class="filter-chips">
-          <a href="?{% if request.GET.status %}status={{ request.GET.status }}{% endif %}" class="filter-chip {% if not request.GET.category %}active{% endif %}">All</a>
-          {% for v,l in categories %}
-          <a href="?category={{ v }}{% if request.GET.status %}&status={{ request.GET.status }}{% endif %}" class="filter-chip {% if request.GET.category == v %}active{% endif %}">{{ l }}</a>
-          {% endfor %}
-        </div>
-      </div>
-
-      <!-- Status -->
-      <div style="border-left:1px solid var(--gray-200);padding-left:20px;min-width:160px;">
-        <div style="font-size:11px;font-weight:700;color:var(--gray-400);text-transform:uppercase;letter-spacing:.5px;margin-bottom:8px;">Status</div>
-        <div class="filter-chips">
-          <a href="?{% if request.GET.category %}category={{ request.GET.category }}{% endif %}" class="filter-chip {% if not request.GET.status %}active{% endif %}">All</a>
-          <a href="?{% if request.GET.category %}category={{ request.GET.category }}&{% endif %}status=available" class="filter-chip {% if request.GET.status == 'available' %}active{% endif %}"><i class="fa-solid fa-circle" style="font-size:7px;"></i> Available</a>
-          <a href="?{% if request.GET.category %}category={{ request.GET.category }}&{% endif %}status=completed" class="filter-chip {% if request.GET.status == 'completed' %}active{% endif %}"><i class="fa-solid fa-check" style="font-size:9px;"></i> Completed</a>
-        </div>
-      </div>
-
-    </div>
+<form class="bw-card bw-card-pad bw-mb-3" method="get">
+  <div class="bw-row-wrap">
+    <div class="bw-search" style="flex:1;min-width:220px;"><i class="fa-solid fa-magnifying-glass"></i><input class="bw-input" name="q" value="{{ filters.q }}" placeholder="Search papers…"></div>
+    <select class="bw-select" name="type" style="width:auto;" onchange="this.form.submit()"><option value="">All types</option>{% for v, l in types %}<option value="{{ v }}" {% if filters.type == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    <select class="bw-select" name="category" style="width:auto;" onchange="this.form.submit()"><option value="">All subjects</option>{% for v, l in categories %}<option value="{{ v }}" {% if filters.category == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+    <select class="bw-select" name="status" style="width:auto;" onchange="this.form.submit()">
+      <option value="">Any status</option><option value="available" {% if filters.status == 'available' %}selected{% endif %}>Can start</option><option value="completed" {% if filters.status == 'completed' %}selected{% endif %}>Completed</option>
+    </select>
+    <button class="bw-btn bw-btn-primary" type="submit">Filter</button>
   </div>
-</div>
+</form>
 
-<!-- Exam Cards -->
 {% if exams %}
-<div class="exams-grid">
-  {% for item in exams %}
-  <div class="exam-card-ng">
-
-    <!-- Header -->
-    <div class="exam-card-ng-header">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;position:relative;z-index:1;">
-        <span style="font-size:10px;font-weight:700;color:rgba(255,255,255,.55);text-transform:uppercase;letter-spacing:.5px;">{{ item.exam.get_category_display }}</span>
-        {% if item.attempt %}
-          {% if item.attempt.status == 'graded' %}
-            {% if item.attempt.is_passed %}
-              <span class="badge" style="background:rgba(52,211,153,.2);color:#6ee7b7;border:1px solid rgba(52,211,153,.3);font-size:10px;"><i class="fa-solid fa-circle-check"></i> Passed</span>
-            {% else %}
-              <span class="badge" style="background:rgba(248,113,113,.2);color:#fca5a5;border:1px solid rgba(248,113,113,.3);font-size:10px;"><i class="fa-solid fa-circle-xmark"></i> Not Passed</span>
-            {% endif %}
-          {% elif item.attempt.status == 'submitted' %}
-            <span class="badge" style="background:rgba(251,191,36,.2);color:#fde68a;border:1px solid rgba(251,191,36,.3);font-size:10px;"><i class="fa-solid fa-hourglass-half"></i> Grading</span>
-          {% else %}
-            <span class="badge" style="background:rgba(255,255,255,.12);color:rgba(255,255,255,.8);font-size:10px;"><i class="fa-solid fa-play"></i> In Progress</span>
-          {% endif %}
-        {% else %}
-          <span class="badge" style="background:rgba(6,182,212,.18);color:#67e8f9;border:1px solid rgba(6,182,212,.28);font-size:10px;"><i class="fa-solid fa-circle" style="font-size:7px;"></i> Open</span>
-        {% endif %}
-      </div>
-      <div class="exam-card-ng-title">{{ item.exam.title }}</div>
-      <div class="exam-card-ng-meta">
-        <div class="exam-card-ng-meta-item"><i class="fa-regular fa-clock"></i> {{ item.exam.duration_minutes }} min</div>
-        <div class="exam-card-ng-meta-item"><i class="fa-solid fa-signal"></i> {{ item.exam.get_level_display }}</div>
-        <div class="exam-card-ng-meta-item"><i class="fa-solid fa-bullseye"></i> Pass: {{ item.exam.passing_marks }}/{{ item.exam.total_marks }}</div>
+<div class="bw-grid bw-grid-auto">
+  {% for item in exams %}{% with e=item.exam %}
+  <article class="bw-card xl-card">
+    <div class="bw-row" style="align-items:flex-start;">
+      <span class="xl-type {% if e.exam_type == 'practice' %}bw-tint-green{% elif e.exam_type == 'quiz' %}bw-tint-violet{% elif e.exam_type == 'test' %}bw-tint-amber{% else %}bw-tint-blue{% endif %}"><i class="fa-solid {% if e.exam_type == 'practice' %}fa-dumbbell{% elif e.exam_type == 'quiz' %}fa-bolt{% elif e.exam_type == 'test' %}fa-list-check{% else %}fa-file-pen{% endif %}"></i></span>
+      <div style="min-width:0;flex:1;">
+        <div class="bw-row-wrap" style="gap:.35rem;margin-bottom:.3rem;">
+          <span class="bw-badge">{{ e.get_exam_type_display }}</span>
+          {% if item.in_progress %}<span class="bw-badge bw-badge-amber"><span class="bw-dot"></span> In progress</span>{% endif %}
+          {% if item.closing_soon %}<span class="bw-badge bw-badge-red">Closes soon</span>{% endif %}
+          {% if e.access_code %}<span class="bw-badge"><i class="fa-solid fa-lock"></i></span>{% endif %}
+        </div>
+        <h3>{{ e.title }}</h3>
       </div>
     </div>
-
-    <!-- Body -->
-    <div class="exam-card-ng-body">
-      <div class="exam-card-ng-desc">{{ item.exam.description|truncatechars:90 }}</div>
-      <div class="exam-card-ng-stats">
-        <div class="exam-card-ng-stat">
-          <strong>{{ item.exam.questions.count }}</strong>
-          <span>Questions</span>
-        </div>
-        <div class="exam-card-ng-stat">
-          <strong>{{ item.exam.total_marks }}</strong>
-          <span>Marks</span>
-        </div>
-        {% if item.attempt and item.attempt.status == 'graded' %}
-        <div class="exam-card-ng-stat">
-          <strong style="color:{% if item.attempt.is_passed %}var(--success){% else %}var(--danger){% endif %};">{{ item.attempt.percentage|floatformat:0 }}%</strong>
-          <span>Your Score</span>
-        </div>
-        {% else %}
-        <div class="exam-card-ng-stat">
-          <strong>{{ item.exam.passing_marks }}</strong>
-          <span>To Pass</span>
-        </div>
-        {% endif %}
-      </div>
+    <div class="xl-meta">
+      <span><i class="fa-regular fa-circle-question"></i>{{ item.question_count }} Qs</span>
+      <span><i class="fa-regular fa-clock"></i>{% if e.is_practice %}untimed{% else %}{{ e.duration_minutes }} min{% endif %}</span>
+      <span><i class="fa-solid fa-star"></i>{{ e.total_marks }} marks</span>
+      <span><i class="fa-regular fa-calendar"></i>until {{ e.end_date|date:"j M, H:i" }}</span>
     </div>
-
-    <!-- Footer -->
-    <div class="exam-card-ng-footer">
-      <div style="font-size:11px;color:var(--gray-400);display:flex;align-items:center;gap:5px;">
-        <i class="fa-regular fa-calendar"></i> Ends {{ item.exam.end_date|date:"M d, Y" }}
-        {% if item.attempt_count > 0 %}
-        &nbsp;&bull;&nbsp;<i class="fa-solid fa-rotate-right"></i> {{ item.attempt_count }}/2 attempts
-        {% endif %}
-      </div>
+    {% if item.best is not None %}<div><div class="bw-between bw-text-xs bw-muted bw-mb-1"><span>Best score</span><span>{{ item.best|floatformat:0 }}%</span></div><div class="bw-progress"><span style="width:{{ item.best|floatformat:0 }}%"></span></div></div>{% endif %}
+    <div class="xl-foot">
+      <span class="bw-text-xs bw-muted">{% if item.allowed is None %}Unlimited attempts{% else %}{{ item.attempt_count }}/{{ item.allowed }} attempts used{% endif %}</span>
       {% if item.in_progress %}
-        <a href="{% url 'siteapp:take_exam' item.exam.id %}" class="btn btn-sm btn-warning">
-          <i class="fa-solid fa-play"></i> Continue
-        </a>
-      {% elif item.attempt and item.attempt.status in 'submitted,graded' %}
-        {% if item.can_retake %}
-          <a href="{% url 'siteapp:exam_detail' item.exam.id %}" class="btn btn-sm btn-primary">
-            <i class="fa-solid fa-rotate-right"></i> Retake
-          </a>
-        {% else %}
-          <a href="{% url 'siteapp:exam_results' item.attempt.id %}" class="btn btn-sm btn-outline">
-            <i class="fa-solid fa-chart-bar"></i> Results
-          </a>
-        {% endif %}
-      {% else %}
-        <a href="{% url 'siteapp:exam_detail' item.exam.id %}" class="btn btn-sm btn-primary">
-          Start <i class="fa-solid fa-arrow-right" style="font-size:10px;"></i>
-        </a>
+        <a href="{% url 'siteapp:take_exam' e.id %}" class="bw-btn bw-btn-sm bw-btn-primary"><i class="fa-solid fa-play"></i> Resume</a>
+      {% elif item.can_retake %}
+        <a href="{% url 'siteapp:exam_detail' e.id %}" class="bw-btn bw-btn-sm bw-btn-primary">{% if item.attempt_count %}Retake{% else %}Start{% endif %} <i class="fa-solid fa-arrow-right"></i></a>
+      {% elif item.attempt %}
+        <a href="{% url 'siteapp:exam_results' item.attempt.id %}" class="bw-btn bw-btn-sm">View result</a>
       {% endif %}
     </div>
-  </div>
-  {% endfor %}
+  </article>
+  {% endwith %}{% endfor %}
 </div>
-
 {% else %}
-<div class="card">
-  <div class="empty-state">
-    <i class="fa-solid fa-file-circle-xmark"></i>
-    <h3>No exams found</h3>
-    <p>No exams match your current filters, or none have been published yet.</p>
-    <a href="{% url 'siteapp:exam_list' %}" class="btn btn-primary" style="margin-top:16px;">
-      <i class="fa-solid fa-rotate-left"></i> Clear Filters
-    </a>
-  </div>
-</div>
+<div class="bw-card bw-empty"><i class="fa-regular fa-calendar-check"></i><h3>No papers match right now</h3><p>New exams and tests appear here as soon as they open. Meanwhile, sharpen up in the <a href="{% url 'siteapp:ide' %}">Code IDE</a>.</p></div>
 {% endif %}
 
+{% if history %}
+<div class="bw-card bw-mt-3">
+  <div class="bw-card-head"><h3 class="bw-h3">Recent results</h3><a class="bw-btn bw-btn-sm bw-btn-ghost" href="{% url 'siteapp:student_results' %}">All results →</a></div>
+  <div class="bw-table-wrap"><table class="bw-table">
+    <thead><tr><th>Paper</th><th>Score</th><th>Date</th><th></th></tr></thead>
+    {% for a in history %}<tr>
+      <td><strong>{{ a.exam.title }}</strong><div class="bw-text-xs bw-muted">Attempt {{ a.attempt_number }}</div></td>
+      <td><span class="bw-badge {% if a.is_passed %}bw-badge-green{% else %}bw-badge-red{% endif %}">{{ a.percentage|floatformat:0 }}%</span></td>
+      <td class="bw-text-sm bw-muted">{{ a.created_at|date:"j M Y" }}</td>
+      <td class="bw-right"><a class="bw-btn bw-btn-sm" href="{% url 'siteapp:exam_results' a.id %}">Review</a></td>
+    </tr>{% endfor %}
+  </table></div>
+</div>
+{% endif %}
 {% endblock %}

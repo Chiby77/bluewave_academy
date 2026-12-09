@@ -1,0 +1,30 @@
+{% extends "siteapp/admin/base_admin.html" %}
+{% block title %}Private lesson requests — Admin{% endblock %}
+{% block nav_live %}active{% endblock %}
+{% block page_title %}Private lesson requests{% endblock %}
+{% block page_subtitle %}Schedule one-on-one video lessons{% endblock %}
+{% block content %}
+<div class="page-header"><div class="page-header-left"><h2>Requests</h2></div>
+  <div class="page-header-actions">{% for v, l in statuses %}<a class="btn btn-sm {% if status == v %}btn-primary{% else %}btn-gray{% endif %}" href="?status={{ v }}">{{ l }}</a>{% endfor %}<a class="btn btn-sm {% if status == 'all' %}btn-primary{% else %}btn-gray{% endif %}" href="?status=all">All</a></div></div>
+{% for r in requests %}
+<div class="card" style="margin-bottom:12px;"><div class="card-body">
+  <div style="display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+    <div><strong>{{ r.topic }}</strong><div style="font-size:12px;color:#64748b;">{{ r.student.get_full_name }} · {{ r.student.email }} · {{ r.student.phone|default:"" }} · {{ r.get_mode_display }} · {{ r.created_at|date:"j M Y H:i" }}</div>
+      {% if r.details %}<p style="margin:8px 0 0;white-space:pre-wrap;font-size:13px;">{{ r.details }}</p>{% endif %}
+      {% if r.preferred_times %}<p style="margin:6px 0 0;font-size:13px;"><b>Prefers:</b> {{ r.preferred_times }}</p>{% endif %}
+      {% if r.session %}<p style="margin:6px 0 0;font-size:13px;"><b>Scheduled:</b> {{ r.session.scheduled_start|date:"D j M H:i" }} · <a href="{% url 'siteapp:live_room' r.session.room_code %}">open room</a></p>{% endif %}
+    </div>
+    <span class="badge">{{ r.get_status_display }}</span>
+  </div>
+  <form method="post" style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;margin-top:12px;">
+    {% csrf_token %}<input type="hidden" name="request_id" value="{{ r.id }}">
+    <div><label class="form-label">Date &amp; time</label><input class="form-control" type="datetime-local" name="scheduled_start"></div>
+    <div><label class="form-label">Minutes</label><input class="form-control" type="number" name="duration_minutes" value="60" style="width:90px;"></div>
+    <div style="flex:1;min-width:200px;"><label class="form-label">Note to student</label><input class="form-control" name="admin_note" value="{{ r.admin_note }}"></div>
+    <button class="btn btn-success" name="action" value="schedule"><i class="fa-solid fa-video"></i> Schedule video lesson</button>
+    <button class="btn btn-gray" name="action" value="completed">Mark done</button>
+    <button class="btn btn-danger" name="action" value="declined">Decline</button>
+  </form>
+</div></div>
+{% empty %}<div class="card"><div class="card-body" style="color:#64748b;">No requests in this list.</div></div>{% endfor %}
+{% endblock %}

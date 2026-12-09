@@ -1,0 +1,114 @@
+{% extends "siteapp/student/base_student.html" %}
+{% block title %}AI Tutor — Bluewave Academy{% endblock %}
+{% block nav_tutor %}active{% endblock %}
+{% block page_title %}AI Tutor{% endblock %}
+{% block page_subtitle %}Your 24/7 Computer Science study partner{% endblock %}
+{% block extra_css %}
+<style>
+  .tt { display:grid; grid-template-columns:minmax(0,1fr) 300px; gap:1.25rem; height:calc(100vh - 64px - 3rem); min-height:520px; }
+  .tt-chat { display:flex; flex-direction:column; min-height:0; }
+  .tt-msgs { flex:1; overflow-y:auto; padding:1.25rem; display:flex; flex-direction:column; gap:1rem; }
+  .tt-msg { max-width:82%; padding:.85rem 1rem; border-radius:16px; font-size:.93rem; }
+  .tt-msg.user { align-self:flex-end; background:var(--bw-blue-2); color:#fff; border-bottom-right-radius:6px; }
+  .tt-msg.user .bw-prose, .tt-msg.user .bw-prose code { color:#fff; }
+  .tt-msg.user .bw-prose code { background:rgba(255,255,255,.18); }
+  .tt-msg.assistant { align-self:flex-start; background:var(--bw-surface-2); border:1px solid var(--bw-line); border-bottom-left-radius:6px; }
+  .tt-msg .bw-prose p:last-child { margin-bottom:0; }
+  .tt-input { border-top:1px solid var(--bw-line); padding:.8rem; display:flex; gap:.6rem; align-items:flex-end; }
+  .tt-input textarea { min-height:48px; max-height:180px; resize:none; }
+  .tt-modes { display:flex; gap:.35rem; flex-wrap:wrap; padding:.6rem .8rem; border-bottom:1px solid var(--bw-line); }
+  .tt-typing span { display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--bw-muted); margin:0 2px; animation:ttB 1s infinite; }
+  .tt-typing span:nth-child(2){animation-delay:.15s} .tt-typing span:nth-child(3){animation-delay:.3s}
+  @keyframes ttB { 50% { transform:translateY(-5px); opacity:.5; } }
+  .tt-starter { text-align:left; width:100%; }
+  @media (max-width:1000px){ .tt{grid-template-columns:1fr;height:auto;} .tt-side{display:none;} .tt-msgs{height:60vh;} }
+</style>
+{% endblock %}
+{% block content %}
+<div class="tt">
+  <div class="bw-card tt-chat">
+    <div class="tt-modes" id="modes">
+      <button class="bw-chip is-active" data-mode="tutor"><i class="fa-solid fa-chalkboard-user"></i> Teach me</button>
+      <button class="bw-chip" data-mode="explain"><i class="fa-regular fa-lightbulb"></i> Explain simply</button>
+      <button class="bw-chip" data-mode="quiz"><i class="fa-solid fa-circle-question"></i> Quiz me</button>
+      <button class="bw-chip" data-mode="exam"><i class="fa-solid fa-file-pen"></i> Model exam answer</button>
+      <button class="bw-chip" data-mode="code"><i class="fa-solid fa-code"></i> Code mentor</button>
+      <button class="bw-chip" id="newChat" style="margin-left:auto;"><i class="fa-solid fa-plus"></i> New chat</button>
+    </div>
+    <div class="tt-msgs" id="msgs">
+      {% for m in history %}
+      <div class="tt-msg {{ m.role }}"><div class="bw-prose" data-md>{{ m.content }}</div></div>
+      {% empty %}
+      <div class="bw-empty" id="welcome" style="padding:2rem 1rem;">
+        <i class="fa-solid fa-robot" style="color:var(--bw-blue-2);"></i>
+        <h3>Hi {{ request.user.first_name|default:"there" }} — what are we studying today?</h3>
+        <p>I know your recent results, so I can focus on what you need.</p>
+      </div>
+      {% endfor %}
+    </div>
+    <form class="tt-input" id="form">
+      <textarea class="bw-textarea" id="q" rows="1" placeholder="Ask anything… (Enter to send, Shift+Enter for a new line)"></textarea>
+      <button class="bw-btn bw-btn-primary bw-icon-btn" type="submit" id="send" aria-label="Send"><i class="fa-solid fa-paper-plane"></i></button>
+    </form>
+  </div>
+  <aside class="tt-side bw-stack">
+    {% if weak %}
+    <div class="bw-card bw-card-pad">
+      <h3 class="bw-h3 bw-mb-1"><i class="fa-solid fa-bullseye" style="color:var(--bw-red);"></i> Your focus areas</h3>
+      <p class="bw-help bw-mt-0">From questions you missed in exams.</p>
+      {% for t in weak %}<button class="bw-btn bw-btn-sm bw-btn-block bw-mb-1 tt-starter" data-ask="Help me master {{ t }}. Start with the key ideas, then give me a practice question.">{{ t }}</button>{% endfor %}
+    </div>
+    {% endif %}
+    <div class="bw-card bw-card-pad">
+      <h3 class="bw-h3 bw-mb-1">Try asking</h3>
+      <button class="bw-btn bw-btn-sm bw-btn-block bw-mb-1 tt-starter" data-ask="Explain 1NF, 2NF and 3NF with one worked example table.">Normalisation 1NF → 3NF</button>
+      <button class="bw-btn bw-btn-sm bw-btn-block bw-mb-1 tt-starter" data-ask="Write a bubble sort in VB.NET and trace it on 5, 1, 4, 2.">Bubble sort in VB.NET + trace</button>
+      <button class="bw-btn bw-btn-sm bw-btn-block bw-mb-1 tt-starter" data-ask="Convert 156 to binary and hexadecimal, and show -56 in 8-bit two's complement step by step.">Number bases &amp; two's complement</button>
+      <button class="bw-btn bw-btn-sm bw-btn-block bw-mb-1 tt-starter" data-ask="Compare TCP and UDP with examples of when to use each.">TCP vs UDP</button>
+      <button class="bw-btn bw-btn-sm bw-btn-block tt-starter" data-ask="Give me 5 quick SQL questions on JOINs and mark my answers.">Quiz me on SQL joins</button>
+    </div>
+    <div class="bw-card bw-card-pad bw-text-sm">
+      <a href="{% url 'siteapp:ide' %}"><i class="fa-solid fa-code"></i> Run code in the IDE</a><br>
+      <a href="{% url 'siteapp:diagram_studio' %}"><i class="fa-solid fa-diagram-project"></i> Draw an ERD / flowchart</a>
+    </div>
+  </aside>
+</div>
+{{ config|json_script:"tt-config" }}
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {
+  var cfg = JSON.parse(document.getElementById('tt-config').textContent);
+  var msgs = document.getElementById('msgs'), q = document.getElementById('q'), mode = 'tutor', busy = false;
+  function scroll() { msgs.scrollTop = msgs.scrollHeight; }
+  function add(role, text) {
+    var w = document.getElementById('welcome'); if (w) w.remove();
+    var d = document.createElement('div'); d.className = 'tt-msg ' + role;
+    d.innerHTML = '<div class="bw-prose">' + BW.md(text) + '</div>';
+    msgs.appendChild(d); scroll(); return d;
+  }
+  scroll();
+  document.querySelectorAll('[data-mode]').forEach(function (b) {
+    b.onclick = function () { mode = b.dataset.mode; document.querySelectorAll('[data-mode]').forEach(function (x) { x.classList.toggle('is-active', x === b); }); q.focus(); };
+  });
+  document.getElementById('newChat').onclick = function () {
+    BW.post(cfg.resetUrl, {}).then(function () { msgs.innerHTML = ''; add('assistant', 'New chat started. What would you like to learn?'); });
+  };
+  function ask(text) {
+    if (busy || !text.trim()) return;
+    busy = true; add('user', text); q.value = ''; q.style.height = '';
+    var t = document.createElement('div'); t.className = 'tt-msg assistant tt-typing'; t.innerHTML = '<span></span><span></span><span></span>'; msgs.appendChild(t); scroll();
+    BW.post(cfg.chatUrl, { message: text, mode: mode }, { json: true }).then(function (d) {
+      t.remove(); busy = false;
+      add('assistant', d.ok ? d.reply : (d.error || 'Something went wrong.'));
+    }).catch(function () { t.remove(); busy = false; add('assistant', 'Network error — please try again.'); });
+  }
+  document.getElementById('form').onsubmit = function (e) { e.preventDefault(); ask(q.value); };
+  q.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); ask(q.value); } });
+  q.addEventListener('input', function () { q.style.height = 'auto'; q.style.height = Math.min(180, q.scrollHeight) + 'px'; });
+  document.querySelectorAll('[data-ask]').forEach(function (b) { b.onclick = function () { ask(b.dataset.ask); }; });
+  var t0 = "{{ topic|escapejs }}";
+  if (t0) { q.value = 'I just finished "' + t0 + '". Help me revise the topics I got wrong.'; q.focus(); }
+})();
+</script>
+{% endblock %}

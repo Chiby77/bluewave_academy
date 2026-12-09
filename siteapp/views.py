@@ -50,11 +50,24 @@ from .notifications import send_notification_to_user
 
 def home(request):
     """Homepage view"""
+    from django.core.cache import cache
+    from .models import CommunityPost, DownloadResource, CustomUser as _User
+
     announcements = Announcement.objects.filter(is_active=True)[:3]
     latest_blogs = BlogPost.objects.all().order_by("-created_at")[:3]
+    stats = cache.get("home_stats_v3")
+    if stats is None:
+        stats = {
+            "students": _User.objects.filter(is_staff=False, is_active=True).count(),
+            "attempts": ExamAttempt.objects.filter(status="graded").count(),
+            "resources": DownloadResource.objects.filter(is_active=True).count(),
+            "discussions": CommunityPost.objects.count(),
+        }
+        cache.set("home_stats_v3", stats, 600)
     context = {
         "announcements": announcements,
         "latest_blogs": latest_blogs,
+        "stats": stats,
     }
     return render(request, "siteapp/home.html", context)
 
@@ -319,6 +332,26 @@ def student_dashboard(request):
         Q(target_audience="all") | Q(target_audience=student.current_level)
     ).order_by("-priority", "-created_at")[:5]
 
+    # ---- v3 dashboard data ----
+    from .models import CodeSnippet, CommunityPost, LiveSession, current_streak, record_activity
+    from datetime import timedelta as _td
+
+    record_activity(student, "dashboard")
+    attempted_ids = set(all_attempts.values_list("exam_id", flat=True))
+    in_progress = all_attempts.filter(status="in_progress").order_by("-created_at")[:3]
+    classrooms = student.enrollments.filter(is_active=True).values_list("classroom_id", flat=True)
+    courses = student.course_enrollments.values_list("course_id", flat=True)
+    live_qs = LiveSession.objects.exclude(status__in=["ended", "cancelled"]).filter(
+        scheduled_start__gte=now - _td(hours=3), scheduled_start__lte=now + _td(days=14)
+    )
+    if not student.is_staff:
+        live_qs = live_qs.filter(
+            Q(open_to_all_students=True) | Q(invitees=student) | Q(classroom_id__in=classrooms) | Q(course_id__in=courses)
+        ).distinct()
+    upcoming_live = [s for s in live_qs.select_related("host").order_by("scheduled_start")[:4]
+                     if s.status == "live" or s.scheduled_end >= now]
+    trend = list(graded_attempts.order_by("-created_at").values_list("exam__title", "percentage")[:8])[::-1]
+
     context = {
         "student": student,
         "current_date": now,
@@ -327,8 +360,15 @@ def student_dashboard(request):
         "avg_score": avg_score,
         "best_score": best_score_val,
         "active_exams": active_exams[:6],
+        "new_exams": [e for e in active_exams.order_by("end_date")[:6] if e.id not in attempted_ids][:4],
         "recent_attempts": recent_attempts,
+        "in_progress": in_progress,
         "announcements": announcements,
+        "upcoming_live": upcoming_live,
+        "streak": current_streak(student),
+        "trend": [{"title": t, "pct": float(p or 0)} for t, p in trend],
+        "snippet_count": CodeSnippet.objects.filter(owner=student).count(),
+        "community_latest": CommunityPost.objects.select_related("author").order_by("-last_activity")[:4],
     }
 
     return render(request, "siteapp/student/dashboard.html", context)
@@ -1034,9 +1074,6 @@ def download_exam_report(request, attempt_id):
     except Exception as e:
         messages.error(request, f"Error generating PDF: {str(e)}")
         return redirect("siteapp:exam_results", attempt_id=attempt_id)
-    response = FileResponse(resource.file.open("rb"))
-    response["Content-Disposition"] = f'attachment; filename="{resource.file.name}"'
-    return response
 
 
 @login_required(login_url="siteapp:login")

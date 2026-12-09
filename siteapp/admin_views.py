@@ -59,6 +59,49 @@ def admin_required(view_func):
     return wrapper
 
 
+# ============= v3 EXAM SETTINGS HELPERS =============
+
+
+def _int(value, default=0, lo=0, hi=100000):
+    try:
+        return max(lo, min(hi, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _apply_v3_exam_settings(exam, post):
+    """Copy the v3 engine settings from a POST into an Exam (does not save)."""
+    if not post.get("v3_settings"):
+        return exam
+    valid_types = dict(Exam.EXAM_TYPE_CHOICES)
+    exam.exam_type = post.get("exam_type") if post.get("exam_type") in valid_types else exam.exam_type
+    exam.max_attempts = _int(post.get("max_attempts"), exam.max_attempts, 0, 50)
+    exam.question_pool_size = _int(post.get("question_pool_size"), 0)
+    exam.negative_marking_pct = _int(post.get("negative_marking_pct"), 0, 0, 100)
+    exam.access_code = (post.get("access_code") or "").strip()[:40]
+    exam.instructions = post.get("instructions", "")
+    exam.max_tab_switches = _int(post.get("max_tab_switches"), 0, 0, 50)
+    vis = post.get("results_visibility")
+    if vis in dict(Exam.RESULTS_VISIBILITY_CHOICES):
+        exam.results_visibility = vis
+    exam.track_tab_switches = post.get("track_tab_switches") == "on"
+    exam.require_fullscreen = post.get("require_fullscreen") == "on"
+    exam.allow_back_navigation = post.get("allow_back_navigation") == "on"
+    exam.one_question_per_page = post.get("one_question_per_page") == "on"
+    classroom_id = post.get("classroom")
+    exam.classroom_id = int(classroom_id) if classroom_id and classroom_id.isdigit() else None
+    return exam
+
+
+def _v3_exam_context():
+    from .models import Classroom
+    return {
+        "exam_types": Exam.EXAM_TYPE_CHOICES,
+        "results_choices": Exam.RESULTS_VISIBILITY_CHOICES,
+        "classrooms": Classroom.objects.filter(is_active=True).order_by("name"),
+    }
+
+
 # ============= ADMIN LOGIN (HIDDEN) =============
 
 
@@ -218,6 +261,8 @@ def create_exam(request):
                     shuffle_options=request.POST.get("shuffle_options") == "on",
                     created_by=request.user,
                 )
+                _apply_v3_exam_settings(exam, request.POST)
+                exam.save()
 
                 messages.success(request, f'Exam "{exam.title}" created! Now add your questions below.')
                 return redirect("siteapp:edit_exam", exam_id=exam.id)
@@ -228,6 +273,7 @@ def create_exam(request):
     context = {
         "categories": Exam.CATEGORY_CHOICES,
         "levels": Exam.LEVEL_CHOICES,
+        **_v3_exam_context(),
     }
     return render(request, "siteapp/admin/create_exam.html", context)
 
@@ -262,6 +308,7 @@ def edit_exam(request, exam_id):
             )
             exam.shuffle_questions = request.POST.get("shuffle_questions") == "on"
             exam.shuffle_options = request.POST.get("shuffle_options") == "on"
+            _apply_v3_exam_settings(exam, request.POST)
 
             exam.save()
             messages.success(request, "Exam updated successfully!")
@@ -278,6 +325,7 @@ def edit_exam(request, exam_id):
         "levels": Exam.LEVEL_CHOICES,
         "questions": questions,
         "question_types": Question.QUESTION_TYPE_CHOICES,
+        **_v3_exam_context(),
     }
 
     return render(request, "siteapp/admin/edit_exam.html", context)
@@ -495,86 +543,16 @@ def grade_attempt(request, attempt_id):
 
 @admin_required
 def auto_grade_attempt(request, attempt_id):
-    """Auto-grade attempt using Groq AI"""
+    """Re-grade an attempt with the v3 engine (objective rules, code tests, AI chain)."""
+    from .exam_engine import grade_attempt
 
     attempt = get_object_or_404(ExamAttempt, id=attempt_id)
-    grading_service = get_grading_service()
-    grading_service.is_enabled()  # force re-check of API key
-
     try:
-        with transaction.atomic():
-            # Step 1: re-grade MCQ / true_false answers (check_answer fixes is_correct + marks)
-            for answer in attempt.answers.filter(
-                question__question_type__in=["mcq", "true_false"]
-            ).select_related("question"):
-                answer.check_answer()
-
-            # Step 2: AI-grade subjective answers
-            answers_to_grade = attempt.answers.filter(
-                question__question_type__in=["essay", "short_answer", "code"]
-            ).select_related("question")
-
-            for answer in answers_to_grade:
-                question = answer.question
-
-                if question.question_type == "code":
-                    grade_result = grading_service.grade_code_submission(
-                        question=question.question_text,
-                        rubric=getattr(question, "rubric", "") or "",
-                        expected_output=question.correct_answer or "",
-                        student_code=answer.answer_text or "",
-                        language=getattr(question, "code_language", "python") or "python",
-                        total_marks=int(question.marks),
-                    )
-                else:
-                    grade_result = grading_service.grade_text_submission(
-                        question=question.question_text,
-                        rubric=getattr(question, "rubric", "") or "",
-                        answer_key=question.correct_answer or "",
-                        student_answer=answer.answer_text or "",
-                        total_marks=int(question.marks),
-                    )
-
-                ExamGrading.objects.update_or_create(
-                    attempt=attempt,
-                    question=question,
-                    defaults={
-                        "student_answer": answer.answer_text,
-                        "groq_score": grade_result["score"],
-                        "groq_feedback": grade_result["feedback"],
-                        "groq_reasoning": grade_result["reasoning"],
-                    },
-                )
-
-                answer.marks_obtained = grade_result["score"]
-                answer.is_correct = grade_result["is_correct"]
-                answer.ai_graded = True
-                answer.ai_feedback = grade_result["feedback"]
-                answer.save()
-
-            attempt.calculate_score()
-            ExamAttempt.objects.filter(pk=attempt.pk).update(
-                status="graded", ai_graded=True
-            )
-            attempt.status = "graded"
-
-            # Send notification
-            try:
-                send_notification_to_user(
-                    user=attempt.student,
-                    title="Exam Graded!",
-                    message=f"Your attempt for '{attempt.exam.title}' has been graded! Score: {attempt.score}/{attempt.exam.total_marks}",
-                    notification_type="result",
-                    url=f"/student/exam/results/{attempt.id}/",
-                )
-            except Exception as e:
-                print(f"[Notification] Error sending auto exam grading notice: {e}")
-
-        messages.success(request, f"Attempt graded successfully. Score: {attempt.score}/{attempt.exam.total_marks}")
+        attempt = grade_attempt(attempt, notify=True)
+        messages.success(request, f"Attempt graded. Score: {attempt.score}/{attempt.exam.total_marks}")
         return redirect("siteapp:view_attempts")
-
-    except Exception as e:
-        messages.error(request, f"Error auto-grading: {str(e)}")
+    except Exception as e:  # noqa: BLE001
+        messages.error(request, f"Error auto-grading: {e}")
         return redirect("siteapp:grade_attempt", attempt_id=attempt.id)
 
 
@@ -1177,106 +1155,115 @@ def export_analytics(request):
 # ============= QUESTION MANAGEMENT =============
 
 
-@admin_required
-def add_question(request, exam_id):
-    """Add a new question to an exam"""
-    exam = get_object_or_404(Exam, id=exam_id)
+def _parse_test_cases(post):
+    """Read the dynamic test-case rows (tc_input_N / tc_expected_N / tc_hidden_N / tc_weight_N)."""
+    cases = []
+    for key in sorted(k for k in post.keys() if k.startswith("tc_input_")):
+        idx = key.rsplit("_", 1)[-1]
+        inp = post.get(f"tc_input_{idx}", "")
+        exp = post.get(f"tc_expected_{idx}", "")
+        if not inp.strip() and not exp.strip():
+            continue
+        cases.append({
+            "input": inp,
+            "expected": exp,
+            "hidden": post.get(f"tc_hidden_{idx}") == "on",
+            "weight": _int(post.get(f"tc_weight_{idx}"), 1, 1, 100),
+        })
+    return cases
 
-    if request.method == "POST":
-        try:
-            question_type = request.POST.get("question_type", "mcq")
 
-            # Determine correct answer and options based on question type
-            option_a = ""
-            option_b = ""
-            option_c = ""
-            option_d = ""
-            if question_type == "mcq":
-                option_a = request.POST.get("option_a", "")
-                option_b = request.POST.get("option_b", "")
-                option_c = request.POST.get("option_c", "")
-                option_d = request.POST.get("option_d", "")
-                correct_answer = request.POST.get("mcq_correct_answer", "")
-            elif question_type == "true_false":
-                correct_answer = request.POST.get("tf_correct_answer", "true")
-            else:
-                correct_answer = request.POST.get("open_correct_answer", "")
+def _fill_question_from_post(question, post, files=None):
+    """Populate every Question field (all 8 types) from the unified question form."""
+    qtype = post.get("question_type", question.question_type or "mcq")
+    if qtype not in dict(Question.QUESTION_TYPE_CHOICES):
+        qtype = "mcq"
+    question.question_type = qtype
+    question.question_text = post.get("question_text", question.question_text or "")
+    question.marks = _int(post.get("marks"), question.marks or 1, 0, 1000)
+    question.explanation = post.get("explanation", "")
+    question.topic = (post.get("topic") or "").strip()[:120]
+    if post.get("difficulty") in dict(Question.DIFFICULTY_CHOICES):
+        question.difficulty = post.get("difficulty")
+    question.rubric = post.get("rubric", "")
+    for letter in "abcdef":
+        setattr(question, f"option_{letter}", post.get(f"option_{letter}", "") if qtype in ("mcq", "multi_select") else "")
+    question.accepted_answers = post.get("accepted_answers", "")
+    question.case_sensitive = post.get("case_sensitive") == "on"
+    try:
+        question.numeric_tolerance = float(post.get("numeric_tolerance") or 0)
+    except ValueError:
+        question.numeric_tolerance = 0
+    question.code_language = post.get("code_language", "") if qtype == "code" else ""
+    question.starter_code = post.get("starter_code", "") if qtype == "code" else ""
+    question.test_cases = _parse_test_cases(post) if qtype == "code" else []
 
-            question = Question.objects.create(
-                exam=exam,
-                question_text=request.POST.get("question_text"),
-                question_type=question_type,
-                option_a=option_a,
-                option_b=option_b,
-                option_c=option_c,
-                option_d=option_d,
-                correct_answer=correct_answer,
-                marks=int(request.POST.get("marks", 1)),
-                order=exam.questions.count() + 1,
-                explanation=request.POST.get("explanation", ""),
-            )
+    if qtype == "mcq":
+        question.correct_answer = (post.get("mcq_correct_answer") or "").upper()
+    elif qtype == "multi_select":
+        question.correct_answer = ",".join(sorted(x.upper() for x in post.getlist("ms_correct_answer")))
+    elif qtype == "true_false":
+        question.correct_answer = post.get("tf_correct_answer", "true")
+    elif qtype in ("fill_blank", "numeric"):
+        question.correct_answer = post.get("short_correct_answer", "")
+    else:
+        question.correct_answer = post.get("open_correct_answer", "")
 
-            messages.success(request, "Question added successfully!")
-            action = request.POST.get("action", "save")
-            if action == "save_add":
-                return redirect("siteapp:add_question", exam_id=exam.id)
-            return redirect("siteapp:edit_exam", exam_id=exam.id)
+    if files and files.get("image"):
+        question.image = files["image"]
+    if post.get("remove_image") == "on":
+        question.image = None
+    return question
 
-        except Exception as e:
-            messages.error(request, f"Error adding question: {str(e)}")
 
-    context = {
+def _question_form_context(exam, question=None):
+    from .code_runner import language_choices
+    return {
         "exam": exam,
+        "question": question,
         "question_types": Question.QUESTION_TYPE_CHOICES,
+        "difficulties": Question.DIFFICULTY_CHOICES,
+        "languages": language_choices(),
+        "letters": "ABCDEF",
+        "test_cases_json": (question.test_cases if question else []) or [],
+        "open_answer_types": ["short_answer", "essay", "code"],
     }
 
-    return render(request, "siteapp/admin/add_question.html", context)
+
+@admin_required
+def add_question(request, exam_id):
+    """Add a new question (any of the 8 types) to an exam."""
+    exam = get_object_or_404(Exam, id=exam_id)
+    if request.method == "POST":
+        try:
+            question = Question(exam=exam, order=exam.questions.count() + 1)
+            _fill_question_from_post(question, request.POST, request.FILES)
+            if not question.question_text.strip():
+                raise ValueError("Question text is required.")
+            question.save()
+            messages.success(request, "Question added successfully!")
+            if request.POST.get("action") == "save_add":
+                return redirect("siteapp:add_question", exam_id=exam.id)
+            return redirect("siteapp:edit_exam", exam_id=exam.id)
+        except Exception as e:  # noqa: BLE001
+            messages.error(request, f"Error adding question: {e}")
+    return render(request, "siteapp/admin/question_form.html", _question_form_context(exam))
 
 
 @admin_required
 def edit_question(request, exam_id, question_id):
-    """Edit an existing question"""
+    """Edit an existing question."""
     exam = get_object_or_404(Exam, id=exam_id)
     question = get_object_or_404(Question, id=question_id, exam=exam)
-
     if request.method == "POST":
         try:
-            question.question_text = request.POST.get(
-                "question_text", question.question_text
-            )
-            question.question_type = request.POST.get(
-                "question_type", question.question_type
-            )
-            question.marks = int(request.POST.get("marks", question.marks))
-            question.explanation = request.POST.get("explanation", "")
-
-            # Handle MCQ options
-            if question.question_type == "mcq":
-                question.option_a = request.POST.get("option_a", "")
-                question.option_b = request.POST.get("option_b", "")
-                question.option_c = request.POST.get("option_c", "")
-                question.option_d = request.POST.get("option_d", "")
-                question.correct_answer = request.POST.get("mcq_correct_answer", "")
-            elif question.question_type == "true_false":
-                question.correct_answer = request.POST.get("tf_correct_answer", "true")
-            else:
-                question.correct_answer = request.POST.get("open_correct_answer", "")
-
+            _fill_question_from_post(question, request.POST, request.FILES)
             question.save()
             messages.success(request, "Question updated successfully!")
             return redirect("siteapp:edit_exam", exam_id=exam.id)
-
-        except Exception as e:
-            messages.error(request, f"Error updating question: {str(e)}")
-
-    context = {
-        "exam": exam,
-        "question": question,
-        "question_types": Question.QUESTION_TYPE_CHOICES,
-        "open_answer_types": ["short_answer", "essay", "code"],
-    }
-
-    return render(request, "siteapp/admin/edit_question.html", context)
+        except Exception as e:  # noqa: BLE001
+            messages.error(request, f"Error updating question: {e}")
+    return render(request, "siteapp/admin/question_form.html", _question_form_context(exam, question))
 
 
 @admin_required

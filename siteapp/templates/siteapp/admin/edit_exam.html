@@ -19,6 +19,15 @@
     <a href="{% url 'siteapp:add_question' exam.id %}" class="btn btn-success">
       <i class="fa-solid fa-plus"></i> Add Question
     </a>
+    <a href="{% url 'siteapp:exam_ai_generate' exam.id %}" class="btn btn-primary">
+      <i class="fa-solid fa-wand-magic-sparkles"></i> AI Generate
+    </a>
+    <a href="{% url 'siteapp:exam_import_questions' exam.id %}" class="btn btn-gray">
+      <i class="fa-solid fa-file-import"></i> Import
+    </a>
+    <a href="{% url 'siteapp:exam_monitor' exam.id %}" class="btn btn-gray">
+      <i class="fa-solid fa-satellite-dish"></i> Live Monitor
+    </a>
     <a href="{% url 'siteapp:exam_list_admin' %}" class="btn btn-gray">
       <i class="fa-solid fa-arrow-left"></i> Back
     </a>
@@ -90,11 +99,13 @@
 
           <div style="padding:14px 0;border-top:1px solid var(--gray-100);">
             <div class="check-group"><input type="checkbox" name="is_active" id="is_active" {% if exam.is_active %}checked{% endif %}><label for="is_active">Active (visible to students)</label></div>
-            <div class="check-group"><input type="checkbox" name="enable_instant_grading" id="ig" {% if exam.enable_instant_grading %}checked{% endif %}><label for="ig">Gemini AI Instant Grading</label></div>
+            <div class="check-group"><input type="checkbox" name="enable_instant_grading" id="ig" {% if exam.enable_instant_grading %}checked{% endif %}><label for="ig">AI Instant Grading (Groq → Gemini → fallback)</label></div>
             <div class="check-group"><input type="checkbox" name="show_answers_after_submit" id="saa" {% if exam.show_answers_after_submit %}checked{% endif %}><label for="saa">Show Answers After Submission</label></div>
             <div class="check-group"><input type="checkbox" name="shuffle_questions" id="sq" {% if exam.shuffle_questions %}checked{% endif %}><label for="sq">Shuffle Questions</label></div>
             <div class="check-group"><input type="checkbox" name="shuffle_options" id="so" {% if exam.shuffle_options %}checked{% endif %}><label for="so">Shuffle MCQ Options</label></div>
           </div>
+
+          {% include "siteapp/admin/_exam_v3_settings.html" %}
 
           <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:16px;">
             <a href="{% url 'siteapp:exam_list_admin' %}" class="btn btn-gray">Cancel</a>
