@@ -1,3 +1,8 @@
+import threading
+import time
+import random
+import contextlib
+
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import login, logout, authenticate
 from django.contrib.auth.decorators import login_required
@@ -10,7 +15,10 @@ from django.core.mail import send_mail
 from django.conf import settings
 from django.urls import reverse_lazy
 from django.views.decorators.cache import cache_control
-from django.db import transaction
+from django.db import transaction, connection, OperationalError
+
+# Process-level thread synchronization lock for SQLite write serialization
+_DB_WRITE_LOCK = threading.RLock()
 
 from .models import (
     CustomUser,
@@ -35,17 +43,31 @@ from .forms import (
     CustomSetPasswordForm,
 )
 from .pdf_generator import generate_student_report
+from .notifications import send_notification_to_user
 
 # ============= PUBLIC VIEWS =============
 
 
 def home(request):
     """Homepage view"""
+    from django.core.cache import cache
+    from .models import CommunityPost, DownloadResource, CustomUser as _User
+
     announcements = Announcement.objects.filter(is_active=True)[:3]
     latest_blogs = BlogPost.objects.all().order_by("-created_at")[:3]
+    stats = cache.get("home_stats_v3")
+    if stats is None:
+        stats = {
+            "students": _User.objects.filter(is_staff=False, is_active=True).count(),
+            "attempts": ExamAttempt.objects.filter(status="graded").count(),
+            "resources": DownloadResource.objects.filter(is_active=True).count(),
+            "discussions": CommunityPost.objects.count(),
+        }
+        cache.set("home_stats_v3", stats, 600)
     context = {
         "announcements": announcements,
         "latest_blogs": latest_blogs,
+        "stats": stats,
     }
     return render(request, "siteapp/home.html", context)
 
@@ -310,6 +332,26 @@ def student_dashboard(request):
         Q(target_audience="all") | Q(target_audience=student.current_level)
     ).order_by("-priority", "-created_at")[:5]
 
+    # ---- v3 dashboard data ----
+    from .models import CodeSnippet, CommunityPost, LiveSession, current_streak, record_activity
+    from datetime import timedelta as _td
+
+    record_activity(student, "dashboard")
+    attempted_ids = set(all_attempts.values_list("exam_id", flat=True))
+    in_progress = all_attempts.filter(status="in_progress").order_by("-created_at")[:3]
+    classrooms = student.enrollments.filter(is_active=True).values_list("classroom_id", flat=True)
+    courses = student.course_enrollments.values_list("course_id", flat=True)
+    live_qs = LiveSession.objects.exclude(status__in=["ended", "cancelled"]).filter(
+        scheduled_start__gte=now - _td(hours=3), scheduled_start__lte=now + _td(days=14)
+    )
+    if not student.is_staff:
+        live_qs = live_qs.filter(
+            Q(open_to_all_students=True) | Q(invitees=student) | Q(classroom_id__in=classrooms) | Q(course_id__in=courses)
+        ).distinct()
+    upcoming_live = [s for s in live_qs.select_related("host").order_by("scheduled_start")[:4]
+                     if s.status == "live" or s.scheduled_end >= now]
+    trend = list(graded_attempts.order_by("-created_at").values_list("exam__title", "percentage")[:8])[::-1]
+
     context = {
         "student": student,
         "current_date": now,
@@ -318,8 +360,15 @@ def student_dashboard(request):
         "avg_score": avg_score,
         "best_score": best_score_val,
         "active_exams": active_exams[:6],
+        "new_exams": [e for e in active_exams.order_by("end_date")[:6] if e.id not in attempted_ids][:4],
         "recent_attempts": recent_attempts,
+        "in_progress": in_progress,
         "announcements": announcements,
+        "upcoming_live": upcoming_live,
+        "streak": current_streak(student),
+        "trend": [{"title": t, "pct": float(p or 0)} for t, p in trend],
+        "snippet_count": CodeSnippet.objects.filter(owner=student).count(),
+        "community_latest": CommunityPost.objects.select_related("author").order_by("-last_activity")[:4],
     }
 
     return render(request, "siteapp/student/dashboard.html", context)
@@ -415,20 +464,21 @@ def _grade_attempt_now(attempt):
     MCQ/true_false: auto-checked via check_answer().
     code/essay/short_answer: graded via Groq AI (or keyword fallback).
     Always finalises score and sets status='graded'.
+    Never overwrites unrelated fields — uses update_fields on every save.
     """
     from .examinator_service import get_grading_service
     from .models import ExamGrading
 
     svc = get_grading_service()
-    svc.is_enabled()  # re-check key in case singleton was stale
+    svc.is_enabled()  # refresh API key on stale singleton
 
-    # Step 1: MCQ / True-False — just run check_answer
+    # Step 1: MCQ / True-False — instant, pure Python
     for answer in attempt.answers.filter(
         question__question_type__in=["mcq", "true_false"]
     ).select_related("question"):
         answer.check_answer()
 
-    # Step 2: Subjective / code — Groq AI or keyword fallback
+    # Step 2: Subjective / code — Groq AI with keyword fallback
     for answer in attempt.answers.filter(
         question__question_type__in=["essay", "short_answer", "code"]
     ).select_related("question"):
@@ -436,16 +486,16 @@ def _grade_attempt_now(attempt):
         if q.question_type == "code":
             result = svc.grade_code_submission(
                 question=q.question_text,
-                rubric="",
+                rubric=getattr(q, "rubric", "") or "",
                 expected_output=q.correct_answer or "",
                 student_code=answer.answer_text or "",
-                language="python",
+                language=getattr(q, "code_language", "javascript") or "javascript",
                 total_marks=int(q.marks),
             )
         else:
             result = svc.grade_text_submission(
                 question=q.question_text,
-                rubric="",
+                rubric=getattr(q, "rubric", "") or "",
                 answer_key=q.correct_answer or "",
                 student_answer=answer.answer_text or "",
                 total_marks=int(q.marks),
@@ -454,22 +504,39 @@ def _grade_attempt_now(attempt):
         answer.is_correct = result["is_correct"]
         answer.ai_graded = True
         answer.ai_feedback = result["feedback"]
-        answer.save()
-        ExamGrading.objects.update_or_create(
-            attempt=attempt, question=q,
-            defaults={
-                "student_answer": answer.answer_text,
-                "groq_score": result["score"],
-                "groq_feedback": result["feedback"],
-                "groq_reasoning": result["reasoning"],
-            },
-        )
 
-    # Step 3: Finalise
-    attempt.calculate_score()
-    attempt.status = "graded"
-    attempt.ai_graded = True
-    attempt.save()
+        # Retry write in case another worker thread has an active transaction
+        for retry in range(5):
+            try:
+                answer.save(update_fields=["marks_obtained", "is_correct", "ai_graded", "ai_feedback", "updated_at"])
+                ExamGrading.objects.update_or_create(
+                    attempt=attempt, question=q,
+                    defaults={
+                        "student_answer": answer.answer_text,
+                        "groq_score": result["score"],
+                        "groq_feedback": result["feedback"],
+                        "groq_reasoning": result.get("reasoning", ""),
+                    },
+                )
+                break
+            except OperationalError:
+                import time, random
+                time.sleep(0.05 * (2 ** retry) + random.uniform(0.02, 0.08))
+
+    # Step 3: Recalculate score with retry
+    for retry in range(5):
+        try:
+            attempt.calculate_score()
+            ExamAttempt.objects.filter(pk=attempt.pk).update(
+                status="graded",
+                ai_graded=True,
+            )
+            attempt.status = "graded"
+            attempt.ai_graded = True
+            break
+        except OperationalError:
+            import time, random
+            time.sleep(0.05 * (2 ** retry) + random.uniform(0.02, 0.08))
 
 
 @login_required(login_url="siteapp:login")
@@ -488,15 +555,28 @@ def exam_list(request):
     if category_filter:
         exams_qs = exams_qs.filter(category=category_filter)
 
-    # Build items with attempt info
+    exams_list = list(exams_qs)
+    exam_ids = [e.id for e in exams_list]
+
+    # Fetch ALL student attempts for these exams in ONE query, then group in Python
+    all_student_attempts = (
+        ExamAttempt.objects
+        .filter(student=student, exam_id__in=exam_ids)
+        .order_by("-attempt_number")
+    )
+    # Build a dict: exam_id → list of attempts
+    from collections import defaultdict
+    attempts_by_exam = defaultdict(list)
+    for a in all_student_attempts:
+        attempts_by_exam[a.exam_id].append(a)
+
     items = []
-    for exam in exams_qs:
-        finished = ExamAttempt.objects.filter(
-            student=student, exam=exam, status__in=["submitted", "graded"]
-        )
-        finished_count = finished.count()
-        latest_attempt = ExamAttempt.objects.filter(student=student, exam=exam).order_by("-attempt_number").first()
-        in_progress = ExamAttempt.objects.filter(student=student, exam=exam, status="in_progress").first()
+    for exam in exams_list:
+        exam_attempts = attempts_by_exam[exam.id]
+        finished = [a for a in exam_attempts if a.status in ("submitted", "graded")]
+        finished_count = len(finished)
+        latest_attempt = exam_attempts[0] if exam_attempts else None
+        in_progress = next((a for a in exam_attempts if a.status == "in_progress"), None)
         can_retake = finished_count < 2
 
         if status_filter == "available" and finished_count > 0 and not can_retake:
@@ -587,34 +667,64 @@ def take_exam(request, exam_id):
                     messages.warning(request, "This exam was already submitted.")
                     return redirect("siteapp:exam_results", attempt_id=locked.id)
 
-                locked.answers.all().delete()
+                # Fast Batch Save answers
+                existing_answers = {
+                    a.question_id: a for a in Answer.objects.filter(attempt=locked)
+                }
+                to_create = []
+                to_update = []
                 for question in questions:
-                    answer_text = request.POST.get(f"question_{question.id}")
+                    answer_text = (request.POST.get(f"question_{question.id}") or "").strip()
                     if answer_text:
-                        ans = Answer.objects.create(
-                            attempt=locked, question=question, answer_text=answer_text
-                        )
-                        ans.check_answer()
+                        if question.id in existing_answers:
+                            ans = existing_answers[question.id]
+                            ans.answer_text = answer_text
+                            to_update.append(ans)
+                        else:
+                            to_create.append(Answer(attempt=locked, question=question, answer_text=answer_text))
+
+                if to_create:
+                    Answer.objects.bulk_create(to_create)
+                if to_update:
+                    Answer.objects.bulk_update(to_update, ["answer_text"])
 
                 locked.end_time = timezone.now()
-                time_diff = locked.end_time - locked.start_time
-                locked.time_taken_minutes = int(time_diff.total_seconds() / 60)
+                time_diff = locked.end_time - (locked.start_time or locked.created_at)
+                locked.time_taken_minutes = max(0, int(time_diff.total_seconds() / 60))
                 locked.status = "submitted"
-                locked.save()
+                locked.save(update_fields=["end_time", "time_taken_minutes", "status"])
 
-                # Instant grading
-                _grade_attempt_now(locked)
+            # ── Grade OUTSIDE the transaction ─────────────────────────────────
+            # Groq HTTP calls can take several seconds — keeping them inside the
+            # transaction would hold the DB connection open that whole time, starving
+            # other requests. The attempt row is already committed as "submitted",
+            # so there is no risk of data loss if grading fails.
+            _grade_attempt_now(locked)
 
             results_url = f"/student/exam/results/{locked.id}/"
             if request.headers.get("X-Requested-With") == "XMLHttpRequest":
                 return JsonResponse({"success": True, "redirect_url": results_url})
-            messages.success(request, "Exam submitted successfully!")
+            messages.success(request, "Exam submitted and graded!")
             return redirect("siteapp:exam_results", attempt_id=locked.id)
+
         except Exception as e:
+            import traceback
+            print(f"[take_exam submit] Error: {e}\n{traceback.format_exc()}")
+            # Safety net — never leave stuck in 'submitted'
+            try:
+                ExamAttempt.objects.filter(
+                    id=attempt.id, status="submitted"
+                ).update(status="graded", ai_graded=False)
+            except Exception:
+                pass
             if request.headers.get("X-Requested-With") == "XMLHttpRequest":
-                return JsonResponse({"error": str(e)}, status=500)
-            messages.error(request, "Submission failed. Please try again or contact support.")
-            return redirect("siteapp:exam_list")
+                return JsonResponse({
+                    "success": True,
+                    "redirect_url": f"/student/exam/results/{attempt.id}/",
+                    "warning": "Submitted with partial grading.",
+                })
+            messages.warning(request, "Exam submitted. Results may need instructor review.")
+            return redirect("siteapp:exam_results", attempt_id=attempt.id)
 
     context = {
         "exam": exam,
@@ -625,50 +735,308 @@ def take_exam(request, exam_id):
     return render(request, "siteapp/exams/take_exam.html", context)
 
 
-@login_required(login_url="siteapp:login")
-def submit_exam(request, exam_id):
-    """Submit exam (AJAX)"""
-    if request.method == "POST":
-        exam = get_object_or_404(Exam, id=exam_id)
-        student = request.user
+def _grade_subjective_answers(attempt_id: int):
+    """
+    Background thread — grades essay/short_answer/code answers via Groq AI.
+    Re-calculates total score and sets status='graded' when done.
+    NOT decorated with @login_required — runs in a daemon thread, not as a view.
+    """
+    from .examinator_service import get_grading_service
 
-        attempt = ExamAttempt.objects.filter(
-            student=student, exam=exam, status="in_progress"
-        ).first()
+    try:
+        attempt = ExamAttempt.objects.select_related("exam").get(id=attempt_id)
+    except ExamAttempt.DoesNotExist:
+        return
 
-        if not attempt:
-            return JsonResponse({"error": "No active attempt found"}, status=400)
+    exam = attempt.exam
+    service = get_grading_service()
 
-        attempt.end_time = timezone.now()
-        time_diff = attempt.end_time - attempt.start_time
-        attempt.time_taken_minutes = int(time_diff.total_seconds() / 60)
-        attempt.status = "submitted"
-        attempt.save()
+    try:
+        answers_to_grade = attempt.answers.filter(
+            question__question_type__in=["essay", "short_answer", "code"]
+        ).select_related("question")
 
-        attempt.calculate_score()
+        with transaction.atomic():
+            for answer in answers_to_grade:
+                question = answer.question
 
-        return JsonResponse(
-            {
-                "success": True,
-                "attempt_id": attempt.id,
-                "redirect_url": f"/student/exam/results/{attempt.id}/",
-            }
+                if question.question_type == "code":
+                    result = service.grade_code_submission(
+                        question=question.question_text,
+                        rubric=getattr(question, "rubric", "") or "",
+                        expected_output=question.correct_answer or "",
+                        student_code=answer.answer_text or "",
+                        language=getattr(question, "code_language", "python") or "python",
+                        total_marks=int(question.marks),
+                    )
+                else:
+                    result = service.grade_text_submission(
+                        question=question.question_text,
+                        rubric=getattr(question, "rubric", "") or "",
+                        answer_key=question.correct_answer or "",
+                        student_answer=answer.answer_text or "",
+                        total_marks=int(question.marks),
+                    )
+
+                answer.marks_obtained = result["score"]
+                answer.is_correct = result.get("is_correct", False)
+                answer.ai_graded = True
+                answer.ai_feedback = result.get("feedback", "")
+                answer.save()
+
+                ExamGrading.objects.update_or_create(
+                    attempt=attempt,
+                    question=question,
+                    defaults={
+                        "student_answer": answer.answer_text,
+                        "groq_score": result["score"],
+                        "groq_feedback": result.get("feedback", ""),
+                        "groq_reasoning": result.get("reasoning", ""),
+                    },
+                )
+
+            attempt.calculate_score()
+            attempt.status = "graded"
+            attempt.ai_graded = True
+            attempt.save(update_fields=["score", "percentage", "status", "ai_graded"])
+
+        # Notify student — grading is done
+        try:
+            send_notification_to_user(
+                user=attempt.student,
+                title="Exam Graded!",
+                message=(
+                    f"Your '{exam.title}' exam has been graded. "
+                    f"Score: {attempt.score}/{exam.total_marks}"
+                ),
+                notification_type="result",
+                url=f"/student/exam/results/{attempt.id}/",
+            )
+        except Exception as e:
+            print(f"[Notification] _grade_subjective_answers notify error: {e}")
+
+    except Exception as exc:
+        print(f"[Examinator] _grade_subjective_answers error for attempt {attempt_id}: {exc}")
+        # Never leave the attempt stuck in 'submitted' — fall back to manual review
+        ExamAttempt.objects.filter(id=attempt_id, status="submitted").update(
+            status="graded",
+            ai_graded=False,
         )
 
-    return JsonResponse({"error": "Invalid request"}, status=400)
+
+@login_required(login_url="siteapp:login")
+def submit_exam(request, exam_id):
+    """
+    AJAX exam submission endpoint — called by the take_exam template fetch().
+
+    Saves all answers, grades synchronously (MCQ instantly, subjective via AI
+    with keyword fallback), sets status='graded', and returns the results URL.
+    Always produces a graded result — never leaves an attempt stuck.
+    """
+    if request.method != "POST":
+        return JsonResponse({"error": "Invalid request"}, status=400)
+
+    exam = get_object_or_404(Exam, id=exam_id)
+    student = request.user
+
+    # ── Find the active attempt ───────────────────────────────────────────────
+    attempt = ExamAttempt.objects.filter(
+        student=student, exam=exam, status="in_progress"
+    ).first()
+
+    if not attempt:
+        # Edge case: attempt was already submitted (double-submit from browser)
+        existing = ExamAttempt.objects.filter(
+            student=student, exam=exam, status__in=["submitted", "graded"]
+        ).order_by("-created_at").first()
+        if existing:
+            return JsonResponse({
+                "success": True,
+                "redirect_url": f"/student/exam/results/{existing.id}/",
+            })
+        return JsonResponse({"error": "No active attempt found."}, status=400)
+
+    questions = list(exam.questions.select_related().all())
+
+    try:
+        # Retry loop for database write contention under heavy concurrent load (e.g. 30+ simultaneous submissions)
+        max_retries = 5
+        locked = None
+        for retry_attempt in range(max_retries):
+            try:
+                with transaction.atomic():
+                    # Lock the attempt row so concurrent submits are safe
+                    locked = ExamAttempt.objects.select_for_update().get(id=attempt.id)
+
+                    if locked.status in ["submitted", "graded"]:
+                        return JsonResponse({
+                            "success": True,
+                            "redirect_url": f"/student/exam/results/{locked.id}/",
+                        })
+
+                    # ── Fast Batch Save answers ───────────────────────────────────────
+                    existing_answers = {
+                        a.question_id: a for a in Answer.objects.filter(attempt=locked)
+                    }
+                    to_create = []
+                    to_update = []
+                    for question in questions:
+                        answer_text = (request.POST.get(f"question_{question.id}") or "").strip()
+                        if answer_text:
+                            if question.id in existing_answers:
+                                ans = existing_answers[question.id]
+                                ans.answer_text = answer_text
+                                to_update.append(ans)
+                            else:
+                                to_create.append(Answer(attempt=locked, question=question, answer_text=answer_text))
+
+                    if to_create:
+                        Answer.objects.bulk_create(to_create)
+                    if to_update:
+                        Answer.objects.bulk_update(to_update, ["answer_text"])
+
+                    # ── Record timing ─────────────────────────────────────────────────
+                    locked.end_time = timezone.now()
+                    time_diff = locked.end_time - (locked.start_time or locked.created_at)
+                    locked.time_taken_minutes = max(0, int(time_diff.total_seconds() / 60))
+                    locked.status = "submitted"
+                    locked.save(update_fields=["end_time", "time_taken_minutes", "status"])
+                break  # Committed successfully
+            except OperationalError as db_lock_err:
+                if retry_attempt < max_retries - 1:
+                    import random
+                    sleep_time = 0.05 * (2 ** retry_attempt) + random.uniform(0.02, 0.08)
+                    time.sleep(sleep_time)
+                else:
+                    raise db_lock_err
+
+        # ── Grade outside transaction ─────────────────────────────────────────
+        _grade_attempt_now(locked)
+
+        # ── Notify student ────────────────────────────────────────────────────
+        try:
+            send_notification_to_user(
+                user=student,
+                title="Exam Graded!",
+                message=(
+                    f"Your '{exam.title}' result is ready. "
+                    f"Score: {locked.score}/{exam.total_marks}"
+                ),
+                notification_type="result",
+                url=f"/student/exam/results/{locked.id}/",
+            )
+        except Exception as notify_err:
+            print(f"[Notification] submit_exam notify error: {notify_err}")
+
+        return JsonResponse({
+            "success": True,
+            "redirect_url": f"/student/exam/results/{locked.id}/",
+        })
+
+    except Exception as exc:
+        import traceback
+        print(f"[submit_exam] Error for attempt {attempt.id}: {exc}\n{traceback.format_exc()}")
+
+        # Safety net — never leave stuck in in_progress; mark graded with what we have
+        try:
+            if attempt.status not in ("submitted", "graded"):
+                attempt.calculate_score()
+            ExamAttempt.objects.filter(
+                id=attempt.id, status__in=["in_progress", "submitted"]
+            ).update(status="graded", ai_graded=False)
+        except Exception:
+            pass
+
+        return JsonResponse({
+            "success": True,
+            "redirect_url": f"/student/exam/results/{attempt.id}/",
+            "warning": "Submitted with partial grading. Results may need instructor review.",
+        })
+
+
+@login_required(login_url="siteapp:login")
+def autosave_exam(request, exam_id):
+    """
+    AJAX autosave endpoint — called every time a student answers a question.
+
+    Receives:   POST { question_id: <int>, answer_text: <str>, attempt_id: <int> }
+    Returns:    JSON { saved: true } or { error: "..." }
+
+    Uses update_or_create so repeated saves for the same question are safe.
+    Does NOT change attempt status — the attempt stays 'in_progress' until
+    the student explicitly submits.
+    """
+    if request.method != "POST":
+        return JsonResponse({"error": "POST required"}, status=405)
+
+    try:
+        question_id = int(request.POST.get("question_id", 0))
+        answer_text = (request.POST.get("answer_text") or "").strip()
+        attempt_id  = int(request.POST.get("attempt_id", 0))
+    except (TypeError, ValueError):
+        return JsonResponse({"error": "Invalid parameters"}, status=400)
+
+    if not question_id or not attempt_id:
+        return JsonResponse({"error": "Missing question_id or attempt_id"}, status=400)
+
+    # Verify the attempt belongs to this student and is still open
+    attempt = ExamAttempt.objects.filter(
+        id=attempt_id, student=request.user,
+        exam_id=exam_id, status="in_progress"
+    ).first()
+    if not attempt:
+        return JsonResponse({"error": "No active attempt found"}, status=404)
+
+    question = get_object_or_404(Question, id=question_id, exam_id=exam_id)
+
+    if answer_text:
+        Answer.objects.update_or_create(
+            attempt=attempt,
+            question=question,
+            defaults={"answer_text": answer_text},
+        )
+
+    return JsonResponse({"saved": True})
 
 
 @login_required(login_url="siteapp:login")
 def exam_results(request, attempt_id):
-    """View exam results"""
+    """View exam results.
+
+    Handles three states:
+    - graded   → show full results page
+    - submitted → show a 'grading in progress' holding page that auto-polls
+    - in_progress → student landed here by accident; redirect back to exam
+    """
     attempt = get_object_or_404(ExamAttempt, id=attempt_id, student=request.user)
 
+    # Still in progress — shouldn't normally happen, but guard it
+    if attempt.status == "in_progress":
+        messages.info(request, "Your exam is still in progress.")
+        return redirect("siteapp:take_exam", exam_id=attempt.exam.id)
+
+    # Grading is running (submitted but not yet graded)
+    if attempt.status == "submitted":
+        # Try grading now synchronously in case the background work was missed
+        try:
+            _grade_attempt_now(attempt)
+            # Refresh from DB
+            attempt.refresh_from_db()
+        except Exception as e:
+            print(f"[exam_results] on-demand grade error: {e}")
+
+        # If still not graded after the retry, show the holding page
+        if attempt.status != "graded":
+            return render(request, "siteapp/exams/exam_results.html", {
+                "attempt": attempt,
+                "grading_pending": True,
+            })
+
+    # status == "graded" — show full results
     answers = attempt.answers.select_related("question").all()
     total_questions = answers.count()
     correct_answers = answers.filter(is_correct=True).count()
     incorrect_answers = total_questions - correct_answers
-
-    # Calculate marks needed to pass (if failed)
     marks_needed = max(0, attempt.exam.passing_marks - (attempt.score or 0))
 
     context = {
@@ -679,8 +1047,8 @@ def exam_results(request, attempt_id):
         "incorrect_answers": incorrect_answers,
         "passed": attempt.is_passed(),
         "marks_needed": marks_needed,
+        "grading_pending": False,
     }
-
     return render(request, "siteapp/exams/exam_results.html", context)
 
 
@@ -706,9 +1074,6 @@ def download_exam_report(request, attempt_id):
     except Exception as e:
         messages.error(request, f"Error generating PDF: {str(e)}")
         return redirect("siteapp:exam_results", attempt_id=attempt_id)
-    response = FileResponse(resource.file.open("rb"))
-    response["Content-Disposition"] = f'attachment; filename="{resource.file.name}"'
-    return response
 
 
 @login_required(login_url="siteapp:login")

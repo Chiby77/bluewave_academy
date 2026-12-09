@@ -1,0 +1,55 @@
+{% extends "siteapp/admin/base_admin.html" %}
+{% block title %}{% if session %}Edit{% else %}Schedule{% endif %} live class — Admin{% endblock %}
+{% block nav_live %}active{% endblock %}
+{% block page_title %}{% if session %}Edit live class{% else %}Schedule a live class{% endif %}{% endblock %}
+{% block page_subtitle %}Online lectures, group tutorials and private lessons{% endblock %}
+{% block content %}
+<form method="post" class="card">
+  {% csrf_token %}
+  <div class="card-body">
+    <div class="form-group"><label class="form-label">Title</label><input class="form-control" name="title" required value="{{ session.title|default:'' }}" placeholder="e.g. A-Level CS: Normalisation (1NF–3NF)"></div>
+    <div class="form-group"><label class="form-label">Description / agenda</label><textarea class="form-control" name="description" rows="3">{{ session.description|default:'' }}</textarea></div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Type</label><select class="form-control" name="session_type">{% for v, l in types %}<option value="{{ v }}" {% if session.session_type == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="form-group"><label class="form-label">Video engine</label><select class="form-control" name="provider">{% for v, l in providers %}<option value="{{ v }}" {% if session.provider == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select>
+        {% if not jitsi_ready %}<small style="color:#b45309;">Jitsi/JaaS is not configured (JITSI_DOMAIN or JAAS_APP_ID) — rooms will use built-in video.</small>{% endif %}</div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Starts</label><input class="form-control" type="datetime-local" name="scheduled_start" required value="{% if session %}{{ session.scheduled_start|date:'Y-m-d\TH:i' }}{% endif %}"></div>
+      <div class="form-group"><label class="form-label">Duration (min)</label><input class="form-control" type="number" min="10" name="duration_minutes" value="{{ session.duration_minutes|default:60 }}"></div>
+      <div class="form-group"><label class="form-label">Max participants</label><input class="form-control" type="number" min="2" max="50" name="max_participants" value="{{ session.max_participants|default:8 }}"></div>
+    </div>
+    <div class="form-row">
+      <div class="form-group"><label class="form-label">Classroom (its students can join)</label><select class="form-control" name="classroom"><option value="">—</option>{% for c in classrooms %}<option value="{{ c.id }}" {% if session.classroom_id == c.id %}selected{% endif %}>{{ c.name }}</option>{% endfor %}</select></div>
+      <div class="form-group"><label class="form-label">Course (its enrolled students can join)</label><select class="form-control" name="course"><option value="">—</option>{% for c in courses %}<option value="{{ c.id }}" {% if session.course_id == c.id %}selected{% endif %}>{{ c.title }}</option>{% endfor %}</select></div>
+    </div>
+    <div class="form-group"><label class="form-label">Invite specific students (private lessons / small groups)</label>
+      <input class="form-control" id="stuFilter" placeholder="Filter students…" style="margin-bottom:6px;">
+      <select class="form-control" name="invitees" multiple size="8" id="stuSelect">
+        {% for s in students %}<option value="{{ s.id }}" {% if s.id in invited or s.id|stringformat:"s" == prefill_student %}selected{% endif %}>{{ s.get_full_name|default:s.username }} — {{ s.student_id|default:"" }} {{ s.email }}</option>{% endfor %}
+      </select><small>Ctrl/Cmd-click to select several.</small></div>
+    <div class="check-group"><input type="checkbox" name="open_to_all_students" id="ota" {% if session.open_to_all_students %}checked{% endif %}><label for="ota">Open to every logged-in student</label></div>
+    <div class="check-group"><input type="checkbox" name="allow_chat" id="ac" {% if not session or session.allow_chat %}checked{% endif %}><label for="ac">Allow chat</label></div>
+    <div class="check-group"><input type="checkbox" name="allow_student_screen_share" id="ass" {% if not session or session.allow_student_screen_share %}checked{% endif %}><label for="ass">Students may share their screen</label></div>
+    {% if session %}
+    <div class="form-row" style="margin-top:12px;">
+      <div class="form-group"><label class="form-label">Status</label><select class="form-control" name="status">{% for v, l in statuses %}<option value="{{ v }}" {% if session.status == v %}selected{% endif %}>{{ l }}</option>{% endfor %}</select></div>
+      <div class="form-group"><label class="form-label">Recording link</label><input class="form-control" type="url" name="recording_url" value="{{ session.recording_url }}"></div>
+    </div>
+    <div class="form-group"><label class="form-label">Lesson notes (shown with past sessions, Markdown)</label><textarea class="form-control" name="notes" rows="4">{{ session.notes }}</textarea></div>
+    {% endif %}
+    <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:12px;">
+      <a class="btn btn-gray" href="{% url 'siteapp:live_sessions' %}">Cancel</a>
+      <button class="btn btn-primary" type="submit"><i class="fa-solid fa-floppy-disk"></i> Save</button>
+    </div>
+  </div>
+</form>
+{% endblock %}
+{% block extra_js %}
+<script>
+document.getElementById('stuFilter').addEventListener('input', function () {
+  var q = this.value.toLowerCase();
+  document.querySelectorAll('#stuSelect option').forEach(function (o) { o.hidden = q && o.textContent.toLowerCase().indexOf(q) === -1 && !o.selected; });
+});
+</script>
+{% endblock %}

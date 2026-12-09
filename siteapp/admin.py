@@ -516,3 +516,69 @@ class ExamHoldAdmin(admin.ModelAdmin):
     list_filter = ["is_active", "held_at", "resume_at"]
     search_fields = ["exam__title", "held_by__username"]
     readonly_fields = ["held_at", "updated_at"]
+
+
+# =============================================================================
+# v3 platform models
+# =============================================================================
+from .models import (  # noqa: E402
+    CodeSnippet, CommunityPost, CommunityReply, Diagram, LessonRequest, LiveSession, SessionAttendance,
+    StudyActivity,
+)
+
+
+@admin.register(LiveSession)
+class LiveSessionAdmin(admin.ModelAdmin):
+    list_display = ("title", "session_type", "provider", "host", "scheduled_start", "status")
+    list_filter = ("session_type", "provider", "status")
+    search_fields = ("title", "description", "room_code")
+    filter_horizontal = ("invitees",)
+    readonly_fields = ("room_code", "started_at", "ended_at", "created_at")
+
+
+@admin.register(SessionAttendance)
+class SessionAttendanceAdmin(admin.ModelAdmin):
+    list_display = ("session", "user", "first_joined", "last_seen", "joins")
+    search_fields = ("session__title", "user__username", "user__first_name", "user__last_name")
+
+
+@admin.register(LessonRequest)
+class LessonRequestAdmin(admin.ModelAdmin):
+    list_display = ("student", "topic", "mode", "status", "created_at")
+    list_filter = ("status", "mode")
+    search_fields = ("topic", "details", "student__username", "student__email")
+
+
+@admin.register(CodeSnippet)
+class CodeSnippetAdmin(admin.ModelAdmin):
+    list_display = ("title", "language", "owner", "is_public", "run_count", "updated_at")
+    list_filter = ("language", "is_public")
+    search_fields = ("title", "code", "owner__username")
+
+
+@admin.register(Diagram)
+class DiagramAdmin(admin.ModelAdmin):
+    list_display = ("title", "diagram_type", "owner", "engine", "is_public", "updated_at")
+    list_filter = ("diagram_type", "is_public")
+    search_fields = ("title", "prompt")
+
+
+class CommunityReplyInline(admin.TabularInline):
+    model = CommunityReply
+    extra = 0
+    fields = ("author", "is_ai", "body", "score")
+
+
+@admin.register(CommunityPost)
+class CommunityPostAdmin(admin.ModelAdmin):
+    list_display = ("title", "author", "category", "is_pinned", "is_locked", "is_solved", "score", "views", "created_at")
+    list_filter = ("category", "is_pinned", "is_locked", "is_solved")
+    search_fields = ("title", "body", "tags")
+    inlines = [CommunityReplyInline]
+    raw_id_fields = ("accepted_reply",)
+
+
+@admin.register(StudyActivity)
+class StudyActivityAdmin(admin.ModelAdmin):
+    list_display = ("user", "date", "actions")
+    list_filter = ("date",)

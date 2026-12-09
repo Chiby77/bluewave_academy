@@ -1,0 +1,31 @@
+{% extends "siteapp/admin/base_admin.html" %}
+{% block title %}Import Questions — Admin{% endblock %}
+{% block nav_exams %}active{% endblock %}
+{% block page_title %}Import Questions{% endblock %}
+{% block page_subtitle %}{{ exam.title }}{% endblock %}
+{% block content %}
+<div class="page-header">
+  <div class="page-header-left"><h2><i class="fa-solid fa-file-import"></i> Bulk import</h2><p>Upload a CSV (Excel → Save as CSV) or JSON file. Every question type is supported.</p></div>
+  <div class="page-header-actions">
+    <a class="btn btn-gray" href="?template=csv"><i class="fa-solid fa-download"></i> CSV template</a>
+    <a href="{% url 'siteapp:edit_exam' exam.id %}" class="btn btn-gray"><i class="fa-solid fa-arrow-left"></i> Back</a>
+  </div>
+</div>
+<form method="post" enctype="multipart/form-data" class="card">
+  {% csrf_token %}
+  <div class="card-body">
+    <div class="form-group"><label class="form-label">File (.csv or .json)</label><input class="form-control" type="file" name="file" accept=".csv,.json" required></div>
+    <button class="btn btn-primary" type="submit"><i class="fa-solid fa-upload"></i> Import</button>
+  </div>
+</form>
+<div class="card" style="margin-top:16px;"><div class="card-body" style="font-size:13px;line-height:1.7;">
+  <strong>CSV columns</strong>
+  <p><code>{{ headers|join:", " }}</code></p>
+  <ul style="padding-left:18px;">
+    <li><code>type</code>: mcq, multi_select, true_false, fill_blank, numeric, short_answer, essay, code</li>
+    <li><code>answer</code>: a letter for mcq (B), letters for multi_select (A,C), true/false, the text / number, or the model answer</li>
+    <li><code>accepted</code>: alternative answers separated by <code>|</code></li>
+    <li>JSON: <code>{"questions": [{"type": "code", "question": "...", "language": "python", "tests": [{"input": "2 3", "expected": "5"}]}]}</code></li>
+  </ul>
+</div></div>
+{% endblock %}

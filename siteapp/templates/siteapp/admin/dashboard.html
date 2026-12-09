@@ -75,6 +75,10 @@
         <i class="fa-solid fa-pen-nib"></i>
         <span>Write Blog</span>
       </a>
+      <a href="{% url 'siteapp:admin_course_create' %}" class="action-tile action-tile-purple">
+        <i class="fa-solid fa-layer-group"></i>
+        <span>Create Course</span>
+      </a>
       <a href="{% url 'siteapp:create_announcement' %}" class="action-tile action-tile-amber">
         <i class="fa-solid fa-bullhorn"></i>
         <span>Announce</span>
@@ -96,8 +100,8 @@
 </div>
 
 <!-- Main Grid -->
-<div class="content-grid">
-  <div>
+<div class="row g-4">
+  <div class="col-lg-8">
     <!-- Recent Attempts -->
     <div class="card">
       <div class="card-header">
@@ -144,7 +148,7 @@
     </div>
   </div>
 
-  <div>
+  <div class="col-lg-4">
     <!-- Exams by Category -->
     <div class="card" style="margin-bottom:20px;">
       <div class="card-header">
@@ -158,9 +162,9 @@
             <span style="color:var(--gray-400);">{{ stat.count }} exam{% if stat.count != 1 %}s{% endif %}{% if stat.avg_score %} &bull; avg {{ stat.avg_score|floatformat:0 }}%{% endif %}</span>
           </div>
           {% if total_exams > 0 %}
-          <div class="progress-bar">
-            <div class="progress-fill" style="width:{% widthratio stat.count total_exams 100 %}%;"></div>
-          </div>
+            <div class="progress-bar">
+              <div class="progress-fill" data-width="{% widthratio stat.count total_exams 100 %}%"></div>
+            </div>
           {% endif %}
         </div>
         {% empty %}
@@ -223,6 +227,11 @@ document.querySelectorAll('.kpi-value').forEach(el => {
     el.textContent = count + suffix;
     if (count >= target) clearInterval(timer);
   }, 30);
+});
+
+// Apply data-width to progress bars (avoids Django tags inside CSS style attributes)
+document.querySelectorAll('.progress-fill[data-width]').forEach(function(el) {
+  el.style.width = el.getAttribute('data-width');
 });
 </script>
 {% endblock %}

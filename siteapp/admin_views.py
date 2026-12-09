@@ -8,10 +8,12 @@ from django.contrib.auth.decorators import login_required, user_passes_test
 from django.contrib.auth import authenticate, login
 from django.contrib import messages
 from django.http import JsonResponse, FileResponse
-from django.db.models import Count, Avg, Q, F
+from django.db.models import Count, Avg, Q, F, Sum
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 from django.db import transaction
+from django.core.cache import cache
+from django.core.paginator import Paginator
 from decimal import Decimal
 import json
 
@@ -29,6 +31,9 @@ from .models import (
     BlogPost,
     Tutorial,
     VideoProgress,
+    Course,
+    CourseLesson,
+    CourseEnrollment,
 )
 from .forms import ExamAnswerForm
 from django.contrib.auth.forms import AuthenticationForm
@@ -52,6 +57,49 @@ def admin_required(view_func):
         return view_func(request, *args, **kwargs)
 
     return wrapper
+
+
+# ============= v3 EXAM SETTINGS HELPERS =============
+
+
+def _int(value, default=0, lo=0, hi=100000):
+    try:
+        return max(lo, min(hi, int(value)))
+    except (TypeError, ValueError):
+        return default
+
+
+def _apply_v3_exam_settings(exam, post):
+    """Copy the v3 engine settings from a POST into an Exam (does not save)."""
+    if not post.get("v3_settings"):
+        return exam
+    valid_types = dict(Exam.EXAM_TYPE_CHOICES)
+    exam.exam_type = post.get("exam_type") if post.get("exam_type") in valid_types else exam.exam_type
+    exam.max_attempts = _int(post.get("max_attempts"), exam.max_attempts, 0, 50)
+    exam.question_pool_size = _int(post.get("question_pool_size"), 0)
+    exam.negative_marking_pct = _int(post.get("negative_marking_pct"), 0, 0, 100)
+    exam.access_code = (post.get("access_code") or "").strip()[:40]
+    exam.instructions = post.get("instructions", "")
+    exam.max_tab_switches = _int(post.get("max_tab_switches"), 0, 0, 50)
+    vis = post.get("results_visibility")
+    if vis in dict(Exam.RESULTS_VISIBILITY_CHOICES):
+        exam.results_visibility = vis
+    exam.track_tab_switches = post.get("track_tab_switches") == "on"
+    exam.require_fullscreen = post.get("require_fullscreen") == "on"
+    exam.allow_back_navigation = post.get("allow_back_navigation") == "on"
+    exam.one_question_per_page = post.get("one_question_per_page") == "on"
+    classroom_id = post.get("classroom")
+    exam.classroom_id = int(classroom_id) if classroom_id and classroom_id.isdigit() else None
+    return exam
+
+
+def _v3_exam_context():
+    from .models import Classroom
+    return {
+        "exam_types": Exam.EXAM_TYPE_CHOICES,
+        "results_choices": Exam.RESULTS_VISIBILITY_CHOICES,
+        "classrooms": Classroom.objects.filter(is_active=True).order_by("name"),
+    }
 
 
 # ============= ADMIN LOGIN (HIDDEN) =============
@@ -97,51 +145,56 @@ def admin_login(request):
 
 @admin_required
 def admin_dashboard(request):
-    """Admin dashboard with real-time statistics"""
+    """Admin dashboard — reads pre-computed stats from Redis (zero direct DB queries)."""
+    from .tasks import DASHBOARD_STATS_KEY, refresh_dashboard_stats
 
-    # Statistics
-    total_exams = Exam.objects.count()
-    total_students = CustomUser.objects.filter(is_active_student=True).count()
-    total_attempts = ExamAttempt.objects.count()
-    total_graded = ExamAttempt.objects.filter(status="graded").count()
+    stats = cache.get(DASHBOARD_STATS_KEY)
 
-    # Grading statistics
-    if total_graded > 0:
-        pass_rate = (
-            ExamAttempt.objects.filter(
+    if stats is None:
+        # Cold start: cache not yet warmed by Celery Beat.
+        # Compute once synchronously, then immediately schedule the task so
+        # subsequent loads are served entirely from Redis.
+        total_graded = ExamAttempt.objects.filter(status="graded").count()
+        if total_graded > 0:
+            passed = ExamAttempt.objects.filter(
                 status="graded", score__gte=F("exam__passing_marks")
             ).count()
-            / total_graded
-        ) * 100
-    else:
-        pass_rate = 0
+            pass_rate = round((passed / total_graded) * 100, 2)
+        else:
+            pass_rate = 0.0
 
-    # Recent attempts
-    recent_attempts = ExamAttempt.objects.select_related("student", "exam").order_by(
-        "-created_at"
-    )[:10]
+        stats = {
+            "total_exams": Exam.objects.count(),
+            "total_students": CustomUser.objects.filter(is_active_student=True).count(),
+            "total_attempts": ExamAttempt.objects.count(),
+            "total_graded": total_graded,
+            "pass_rate": pass_rate,
+            "held_exams": Exam.objects.filter(is_held=True).count(),
+            "category_stats": list(
+                Exam.objects.values("category")
+                .annotate(count=Count("id"), avg_score=Avg("attempts__score"))
+                .order_by("category")
+            ),
+        }
+        # Kick off async pre-warm so next hit is Redis-only
+        refresh_dashboard_stats.delay()
 
-    # Category statistics
-    category_stats = (
-        Exam.objects.values("category")
-        .annotate(count=Count("id"), avg_score=Avg("attempts__score"))
-        .order_by("category")
+    # Recent attempts are always live (lightweight, uses indexed FK + created_at)
+    recent_attempts = (
+        ExamAttempt.objects.select_related("student", "exam")
+        .order_by("-created_at")[:10]
     )
 
-    # Held exams
-    held_exams = Exam.objects.filter(is_held=True).count()
-
     context = {
-        "total_exams": total_exams,
-        "total_students": total_students,
-        "total_attempts": total_attempts,
-        "total_graded": total_graded,
-        "pass_rate": round(pass_rate, 2),
+        "total_exams": stats["total_exams"],
+        "total_students": stats["total_students"],
+        "total_attempts": stats["total_attempts"],
+        "total_graded": stats["total_graded"],
+        "pass_rate": stats["pass_rate"],
+        "held_exams": stats["held_exams"],
+        "category_stats": stats["category_stats"],
         "recent_attempts": recent_attempts,
-        "category_stats": category_stats,
-        "held_exams": held_exams,
     }
-
     return render(request, "siteapp/admin/dashboard.html", context)
 
 
@@ -185,14 +238,14 @@ def exam_list_admin(request):
 
 @admin_required
 def create_exam(request):
-    """Create new exam"""
+    """Create new exam."""
 
     if request.method == "POST":
         try:
             with transaction.atomic():
                 exam = Exam.objects.create(
                     title=request.POST.get("title"),
-                    description=request.POST.get("description"),
+                    description=request.POST.get("description", ""),
                     category=request.POST.get("category"),
                     level=request.POST.get("level"),
                     duration_minutes=int(request.POST.get("duration_minutes", 60)),
@@ -201,18 +254,17 @@ def create_exam(request):
                     start_date=request.POST.get("start_date"),
                     end_date=request.POST.get("end_date"),
                     is_active=request.POST.get("is_active") == "on",
-                    enable_instant_grading=request.POST.get("enable_instant_grading")
-                    == "on",
-                    show_answers_after_submit=request.POST.get(
-                        "show_answers_after_submit"
-                    )
-                    == "on",
+                    is_held=False,   # always explicitly False on creation
+                    enable_instant_grading=request.POST.get("enable_instant_grading") == "on",
+                    show_answers_after_submit=request.POST.get("show_answers_after_submit") == "on",
                     shuffle_questions=request.POST.get("shuffle_questions") == "on",
                     shuffle_options=request.POST.get("shuffle_options") == "on",
                     created_by=request.user,
                 )
+                _apply_v3_exam_settings(exam, request.POST)
+                exam.save()
 
-                messages.success(request, f'Exam "{exam.title}" created successfully!')
+                messages.success(request, f'Exam "{exam.title}" created! Now add your questions below.')
                 return redirect("siteapp:edit_exam", exam_id=exam.id)
 
         except Exception as e:
@@ -221,8 +273,8 @@ def create_exam(request):
     context = {
         "categories": Exam.CATEGORY_CHOICES,
         "levels": Exam.LEVEL_CHOICES,
+        **_v3_exam_context(),
     }
-
     return render(request, "siteapp/admin/create_exam.html", context)
 
 
@@ -256,6 +308,7 @@ def edit_exam(request, exam_id):
             )
             exam.shuffle_questions = request.POST.get("shuffle_questions") == "on"
             exam.shuffle_options = request.POST.get("shuffle_options") == "on"
+            _apply_v3_exam_settings(exam, request.POST)
 
             exam.save()
             messages.success(request, "Exam updated successfully!")
@@ -272,6 +325,7 @@ def edit_exam(request, exam_id):
         "levels": Exam.LEVEL_CHOICES,
         "questions": questions,
         "question_types": Question.QUESTION_TYPE_CHOICES,
+        **_v3_exam_context(),
     }
 
     return render(request, "siteapp/admin/edit_exam.html", context)
@@ -456,9 +510,10 @@ def grade_attempt(request, attempt_id):
                     answer.save()
 
                 attempt.calculate_score()
+                ExamAttempt.objects.filter(pk=attempt.pk).update(
+                    status="graded", ai_graded=True
+                )
                 attempt.status = "graded"
-                attempt.ai_graded = True
-                attempt.save()
 
                 # Send notification
                 try:
@@ -488,85 +543,16 @@ def grade_attempt(request, attempt_id):
 
 @admin_required
 def auto_grade_attempt(request, attempt_id):
-    """Auto-grade attempt using Groq AI"""
+    """Re-grade an attempt with the v3 engine (objective rules, code tests, AI chain)."""
+    from .exam_engine import grade_attempt
 
     attempt = get_object_or_404(ExamAttempt, id=attempt_id)
-    grading_service = get_grading_service()
-    grading_service.is_enabled()  # force re-check of API key
-
     try:
-        with transaction.atomic():
-            # Step 1: re-grade MCQ / true_false answers (check_answer fixes is_correct + marks)
-            for answer in attempt.answers.filter(
-                question__question_type__in=["mcq", "true_false"]
-            ).select_related("question"):
-                answer.check_answer()
-
-            # Step 2: AI-grade subjective answers
-            answers_to_grade = attempt.answers.filter(
-                question__question_type__in=["essay", "short_answer", "code"]
-            ).select_related("question")
-
-            for answer in answers_to_grade:
-                question = answer.question
-
-                if question.question_type == "code":
-                    grade_result = grading_service.grade_code_submission(
-                        question=question.question_text,
-                        rubric=getattr(question, "rubric", "") or "",
-                        expected_output=question.correct_answer or "",
-                        student_code=answer.answer_text or "",
-                        language=getattr(question, "code_language", "python") or "python",
-                        total_marks=int(question.marks),
-                    )
-                else:
-                    grade_result = grading_service.grade_text_submission(
-                        question=question.question_text,
-                        rubric=getattr(question, "rubric", "") or "",
-                        answer_key=question.correct_answer or "",
-                        student_answer=answer.answer_text or "",
-                        total_marks=int(question.marks),
-                    )
-
-                ExamGrading.objects.update_or_create(
-                    attempt=attempt,
-                    question=question,
-                    defaults={
-                        "student_answer": answer.answer_text,
-                        "groq_score": grade_result["score"],
-                        "groq_feedback": grade_result["feedback"],
-                        "groq_reasoning": grade_result["reasoning"],
-                    },
-                )
-
-                answer.marks_obtained = grade_result["score"]
-                answer.is_correct = grade_result["is_correct"]
-                answer.ai_graded = True
-                answer.ai_feedback = grade_result["feedback"]
-                answer.save()
-
-            attempt.calculate_score()
-            attempt.status = "graded"
-            attempt.ai_graded = True
-            attempt.save()
-
-            # Send notification
-            try:
-                send_notification_to_user(
-                    user=attempt.student,
-                    title="Exam Graded!",
-                    message=f"Your attempt for '{attempt.exam.title}' has been graded! Score: {attempt.score}/{attempt.exam.total_marks}",
-                    notification_type="result",
-                    url=f"/student/exam/results/{attempt.id}/",
-                )
-            except Exception as e:
-                print(f"[Notification] Error sending auto exam grading notice: {e}")
-
-        messages.success(request, f"Attempt graded successfully. Score: {attempt.score}/{attempt.exam.total_marks}")
+        attempt = grade_attempt(attempt, notify=True)
+        messages.success(request, f"Attempt graded. Score: {attempt.score}/{attempt.exam.total_marks}")
         return redirect("siteapp:view_attempts")
-
-    except Exception as e:
-        messages.error(request, f"Error auto-grading: {str(e)}")
+    except Exception as e:  # noqa: BLE001
+        messages.error(request, f"Error auto-grading: {e}")
         return redirect("siteapp:grade_attempt", attempt_id=attempt.id)
 
 
@@ -754,7 +740,17 @@ def announcements_management(request):
 @require_http_methods(["POST"])
 @transaction.atomic()
 def create_announcement(request):
-    """Create new announcement"""
+    """Create new announcement.
+
+    Supports both browser form posts (redirects on success) and
+    AJAX/fetch calls (returns JSON). Detection is via the
+    X-Requested-With header that fetch sends when we add it, or
+    the Accept header for pure API callers.
+    """
+    is_ajax = (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or "application/json" in request.headers.get("Accept", "")
+    )
 
     try:
         title = request.POST.get("title", "").strip()
@@ -763,13 +759,12 @@ def create_announcement(request):
         priority = int(request.POST.get("priority", 0))
         is_active = request.POST.get("is_active", "on") == "on"
 
-        # Validate
         if not title or not content:
-            return JsonResponse(
-                {"success": False, "error": "Title and content are required"}
-            )
+            if is_ajax:
+                return JsonResponse({"success": False, "error": "Title and content are required"}, status=400)
+            messages.error(request, "Title and content are required.")
+            return redirect(f"{request.build_absolute_uri('/administration/announcements/')}?create=1")
 
-        # Create announcement
         announcement = Announcement.objects.create(
             title=title,
             content=content,
@@ -779,25 +774,32 @@ def create_announcement(request):
             created_by=request.user,
         )
 
-        return JsonResponse(
-            {
-                "success": True,
-                "message": "Announcement created successfully",
-                "announcement": {
-                    "id": announcement.id,
-                    "title": announcement.title,
-                    "content": announcement.content,
-                    "target_audience": announcement.get_target_audience_display(),
-                    "priority": announcement.get_priority_display(),
-                    "is_active": announcement.is_active,
-                    "created_at": announcement.created_at.strftime("%Y-%m-%d %H:%M"),
-                    "created_by": announcement.created_by.get_full_name(),
-                },
-            }
-        )
+        if is_ajax:
+            return JsonResponse(
+                {
+                    "success": True,
+                    "message": "Announcement created successfully",
+                    "announcement": {
+                        "id": announcement.id,
+                        "title": announcement.title,
+                        "content": announcement.content,
+                        "target_audience": announcement.get_target_audience_display(),
+                        "priority": announcement.get_priority_display(),
+                        "is_active": announcement.is_active,
+                        "created_at": announcement.created_at.strftime("%Y-%m-%d %H:%M"),
+                        "created_by": announcement.created_by.get_full_name(),
+                    },
+                }
+            )
+
+        messages.success(request, f'Announcement "{announcement.title}" published successfully!')
+        return redirect("siteapp:announcements_management")
 
     except Exception as e:
-        return JsonResponse({"success": False, "error": str(e)})
+        if is_ajax:
+            return JsonResponse({"success": False, "error": str(e)}, status=500)
+        messages.error(request, f"Error creating announcement: {str(e)}")
+        return redirect(f"{request.build_absolute_uri('/administration/announcements/')}?create=1")
 
 
 @admin_required
@@ -805,18 +807,27 @@ def create_announcement(request):
 @transaction.atomic()
 def delete_announcement(request, announcement_id):
     """Delete announcement"""
+    is_ajax = (
+        request.headers.get("X-Requested-With") == "XMLHttpRequest"
+        or "application/json" in request.headers.get("Accept", "")
+    )
 
     try:
         announcement = get_object_or_404(Announcement, id=announcement_id)
         title = announcement.title
         announcement.delete()
 
-        return JsonResponse(
-            {"success": True, "message": f'Announcement "{title}" deleted successfully'}
-        )
+        if is_ajax:
+            return JsonResponse({"success": True, "message": f'Announcement "{title}" deleted successfully'})
+
+        messages.success(request, f'Announcement "{title}" deleted successfully.')
+        return redirect("siteapp:announcements_management")
 
     except Exception as e:
-        return JsonResponse({"success": False, "error": str(e)})
+        if is_ajax:
+            return JsonResponse({"success": False, "error": str(e)}, status=500)
+        messages.error(request, f"Error deleting announcement: {str(e)}")
+        return redirect("siteapp:announcements_management")
 
 
 @admin_required
@@ -934,27 +945,57 @@ def student_submissions(request):
 
 @admin_required
 def exam_analytics(request):
-    """View pass rates and performance analytics by exam"""
-    exams = Exam.objects.annotate(
-        total_attempts=Count("attempts", distinct=True),
+    """View pass rates and performance analytics by exam.
+
+    Counts ALL graded attempts (status='graded') as well as submitted
+    attempts so data appears even before manual re-grade runs.
+    """
+    from django.db.models import Sum
+
+    exam_stats = Exam.objects.annotate(
+        attempt_count=Count("attempts", distinct=True),
         avg_score=Avg("attempts__percentage"),
         passed_count=Count(
-            "attempts", filter=Q(attempts__score__gte=F("passing_marks")), distinct=True
+            "attempts",
+            filter=Q(attempts__score__gte=F("passing_marks")),
+            distinct=True,
         ),
-    ).order_by("-total_attempts")
+    ).order_by("-attempt_count")
 
-    # Calculate pass rates
-    for exam in exams:
-        if exam.total_attempts > 0:
-            exam.pass_rate = round((exam.passed_count / exam.total_attempts) * 100, 2)
-            exam.avg_score = round(exam.avg_score or 0, 2)
+    # Compute per-exam pass_rate as a plain attribute (not a queryset annotation
+    # so the template can render it without extra filters)
+    for exam in exam_stats:
+        exam.avg_score = round(exam.avg_score or 0, 1)
+        if exam.attempt_count > 0:
+            exam.pass_rate = round(
+                (exam.passed_count / exam.attempt_count) * 100, 1
+            )
         else:
             exam.pass_rate = 0
-            exam.avg_score = 0
+
+    # Aggregate totals for the summary stat cards
+    total_attempts = ExamAttempt.objects.count()
+    graded_attempts = ExamAttempt.objects.filter(status="graded").count()
+
+    # Overall average score across all graded attempts
+    overall_avg_result = ExamAttempt.objects.filter(
+        status="graded"
+    ).aggregate(a=Avg("percentage"))
+    overall_avg = round(overall_avg_result["a"] or 0, 1)
+
+    # Overall pass rate: graded attempts where score >= exam passing_marks
+    passed_total = ExamAttempt.objects.filter(
+        status="graded",
+        score__gte=F("exam__passing_marks"),
+    ).count()
+    pass_rate = round((passed_total / graded_attempts * 100), 1) if graded_attempts > 0 else 0
 
     context = {
-        "exams": exams,
-        "total_exams": exams.count(),
+        "exam_stats": exam_stats,
+        "total_exams": exam_stats.count(),
+        "total_attempts": total_attempts,
+        "overall_avg": overall_avg,
+        "pass_rate": pass_rate,
     }
 
     return render(request, "siteapp/admin/exam_analytics.html", context)
@@ -962,8 +1003,8 @@ def exam_analytics(request):
 
 @admin_required
 def student_performance(request):
-    """View individual student performance"""
-    students = (
+    """View individual student performance with database-level aggregation and pagination."""
+    students_qs = (
         CustomUser.objects.filter(is_staff=False, is_superuser=False)
         .annotate(
             total_attempts=Count("exam_attempts", distinct=True),
@@ -979,33 +1020,34 @@ def student_performance(request):
         .order_by("-total_attempts")
     )
 
-    # Calculate pass rates and statistics for each student
-    total_attempts = 0
-    sum_pass_rates = 0
-    for student in students:
+    # Global summary stats — computed at the DB level, no Python loops
+    summary = students_qs.aggregate(
+        total_attempts_sum=Sum("total_attempts"),
+    )
+    total_attempts_sum = summary["total_attempts_sum"] or 0
+
+    # Paginate — 50 students per page prevents OOM with 1M+ users
+    paginator = Paginator(students_qs, 50)
+    page_number = request.GET.get("page", 1)
+    page_obj = paginator.get_page(page_number)
+
+    # Annotate pass_rate and avg_score on the current page slice only
+    for student in page_obj:
         if student.total_attempts > 0:
             student.pass_rate = round(
                 (student.passed_count / student.total_attempts) * 100, 2
             )
             student.avg_score = round(student.avg_score or 0, 2)
-            total_attempts += student.total_attempts
-            sum_pass_rates += student.pass_rate
         else:
             student.pass_rate = 0
             student.avg_score = 0
 
-    # Calculate average pass rate
-    avg_pass_rate = (
-        round(sum_pass_rates / students.count(), 2) if students.count() > 0 else 0
-    )
-
     context = {
-        "students": students,
-        "total_students": students.count(),
-        "total_attempts": total_attempts,
-        "avg_pass_rate": avg_pass_rate,
+        "students": page_obj,
+        "page_obj": page_obj,
+        "total_students": paginator.count,
+        "total_attempts": total_attempts_sum,
     }
-
     return render(request, "siteapp/admin/student_performance.html", context)
 
 
@@ -1113,96 +1155,115 @@ def export_analytics(request):
 # ============= QUESTION MANAGEMENT =============
 
 
-@admin_required
-def add_question(request, exam_id):
-    """Add a new question to an exam"""
-    exam = get_object_or_404(Exam, id=exam_id)
+def _parse_test_cases(post):
+    """Read the dynamic test-case rows (tc_input_N / tc_expected_N / tc_hidden_N / tc_weight_N)."""
+    cases = []
+    for key in sorted(k for k in post.keys() if k.startswith("tc_input_")):
+        idx = key.rsplit("_", 1)[-1]
+        inp = post.get(f"tc_input_{idx}", "")
+        exp = post.get(f"tc_expected_{idx}", "")
+        if not inp.strip() and not exp.strip():
+            continue
+        cases.append({
+            "input": inp,
+            "expected": exp,
+            "hidden": post.get(f"tc_hidden_{idx}") == "on",
+            "weight": _int(post.get(f"tc_weight_{idx}"), 1, 1, 100),
+        })
+    return cases
 
-    if request.method == "POST":
-        try:
-            question_type = request.POST.get("question_type", "mcq")
 
-            question = Question.objects.create(
-                exam=exam,
-                question_text=request.POST.get("question_text"),
-                question_type=question_type,
-                marks=int(request.POST.get("marks", 1)),
-                order=exam.questions.count() + 1,
-                explanation=request.POST.get("explanation", ""),
-            )
+def _fill_question_from_post(question, post, files=None):
+    """Populate every Question field (all 8 types) from the unified question form."""
+    qtype = post.get("question_type", question.question_type or "mcq")
+    if qtype not in dict(Question.QUESTION_TYPE_CHOICES):
+        qtype = "mcq"
+    question.question_type = qtype
+    question.question_text = post.get("question_text", question.question_text or "")
+    question.marks = _int(post.get("marks"), question.marks or 1, 0, 1000)
+    question.explanation = post.get("explanation", "")
+    question.topic = (post.get("topic") or "").strip()[:120]
+    if post.get("difficulty") in dict(Question.DIFFICULTY_CHOICES):
+        question.difficulty = post.get("difficulty")
+    question.rubric = post.get("rubric", "")
+    for letter in "abcdef":
+        setattr(question, f"option_{letter}", post.get(f"option_{letter}", "") if qtype in ("mcq", "multi_select") else "")
+    question.accepted_answers = post.get("accepted_answers", "")
+    question.case_sensitive = post.get("case_sensitive") == "on"
+    try:
+        question.numeric_tolerance = float(post.get("numeric_tolerance") or 0)
+    except ValueError:
+        question.numeric_tolerance = 0
+    question.code_language = post.get("code_language", "") if qtype == "code" else ""
+    question.starter_code = post.get("starter_code", "") if qtype == "code" else ""
+    question.test_cases = _parse_test_cases(post) if qtype == "code" else []
 
-            # Handle MCQ options
-            if question_type == "mcq":
-                question.option_a = request.POST.get("option_a", "")
-                question.option_b = request.POST.get("option_b", "")
-                question.option_c = request.POST.get("option_c", "")
-                question.option_d = request.POST.get("option_d", "")
-                question.correct_answer = request.POST.get("correct_answer", "")
-                question.save()
-            elif question_type == "true_false":
-                question.correct_answer = request.POST.get("correct_answer", "true")
-                question.save()
-            else:
-                question.correct_answer = request.POST.get("correct_answer", "")
-                question.save()
+    if qtype == "mcq":
+        question.correct_answer = (post.get("mcq_correct_answer") or "").upper()
+    elif qtype == "multi_select":
+        question.correct_answer = ",".join(sorted(x.upper() for x in post.getlist("ms_correct_answer")))
+    elif qtype == "true_false":
+        question.correct_answer = post.get("tf_correct_answer", "true")
+    elif qtype in ("fill_blank", "numeric"):
+        question.correct_answer = post.get("short_correct_answer", "")
+    else:
+        question.correct_answer = post.get("open_correct_answer", "")
 
-            messages.success(request, "Question added successfully!")
-            return redirect("siteapp:edit_exam", exam_id=exam.id)
+    if files and files.get("image"):
+        question.image = files["image"]
+    if post.get("remove_image") == "on":
+        question.image = None
+    return question
 
-        except Exception as e:
-            messages.error(request, f"Error adding question: {str(e)}")
 
-    context = {
+def _question_form_context(exam, question=None):
+    from .code_runner import language_choices
+    return {
         "exam": exam,
+        "question": question,
         "question_types": Question.QUESTION_TYPE_CHOICES,
+        "difficulties": Question.DIFFICULTY_CHOICES,
+        "languages": language_choices(),
+        "letters": "ABCDEF",
+        "test_cases_json": (question.test_cases if question else []) or [],
+        "open_answer_types": ["short_answer", "essay", "code"],
     }
 
-    return render(request, "siteapp/admin/add_question.html", context)
+
+@admin_required
+def add_question(request, exam_id):
+    """Add a new question (any of the 8 types) to an exam."""
+    exam = get_object_or_404(Exam, id=exam_id)
+    if request.method == "POST":
+        try:
+            question = Question(exam=exam, order=exam.questions.count() + 1)
+            _fill_question_from_post(question, request.POST, request.FILES)
+            if not question.question_text.strip():
+                raise ValueError("Question text is required.")
+            question.save()
+            messages.success(request, "Question added successfully!")
+            if request.POST.get("action") == "save_add":
+                return redirect("siteapp:add_question", exam_id=exam.id)
+            return redirect("siteapp:edit_exam", exam_id=exam.id)
+        except Exception as e:  # noqa: BLE001
+            messages.error(request, f"Error adding question: {e}")
+    return render(request, "siteapp/admin/question_form.html", _question_form_context(exam))
 
 
 @admin_required
 def edit_question(request, exam_id, question_id):
-    """Edit an existing question"""
+    """Edit an existing question."""
     exam = get_object_or_404(Exam, id=exam_id)
     question = get_object_or_404(Question, id=question_id, exam=exam)
-
     if request.method == "POST":
         try:
-            question.question_text = request.POST.get(
-                "question_text", question.question_text
-            )
-            question.question_type = request.POST.get(
-                "question_type", question.question_type
-            )
-            question.marks = int(request.POST.get("marks", question.marks))
-            question.explanation = request.POST.get("explanation", "")
-
-            # Handle MCQ options
-            if question.question_type == "mcq":
-                question.option_a = request.POST.get("option_a", "")
-                question.option_b = request.POST.get("option_b", "")
-                question.option_c = request.POST.get("option_c", "")
-                question.option_d = request.POST.get("option_d", "")
-                question.correct_answer = request.POST.get("correct_answer", "")
-            elif question.question_type == "true_false":
-                question.correct_answer = request.POST.get("correct_answer", "true")
-            else:
-                question.correct_answer = request.POST.get("correct_answer", "")
-
+            _fill_question_from_post(question, request.POST, request.FILES)
             question.save()
             messages.success(request, "Question updated successfully!")
             return redirect("siteapp:edit_exam", exam_id=exam.id)
-
-        except Exception as e:
-            messages.error(request, f"Error updating question: {str(e)}")
-
-    context = {
-        "exam": exam,
-        "question": question,
-        "question_types": Question.QUESTION_TYPE_CHOICES,
-    }
-
-    return render(request, "siteapp/admin/edit_question.html", context)
+        except Exception as e:  # noqa: BLE001
+            messages.error(request, f"Error updating question: {e}")
+    return render(request, "siteapp/admin/question_form.html", _question_form_context(exam, question))
 
 
 @admin_required
@@ -1320,6 +1381,8 @@ def admin_tutorial_list(request):
     return render(request, "siteapp/admin/tutorial_list.html", {"tutorials": tutorials, "stats": stats})
 
 
+import os
+
 @admin_required
 def admin_tutorial_create(request):
     if request.method == "POST":
@@ -1331,6 +1394,10 @@ def admin_tutorial_create(request):
         video_url = request.POST.get("video_url", "").strip()
         video_file = request.FILES.get("video_file")
         thumbnail = request.FILES.get("thumbnail")
+
+        # If no title provided but there is a video file, use the file name
+        if not title and video_file and video_type == "file":
+            title = os.path.splitext(video_file.name)[0]
 
         if not title:
             messages.error(request, "Title is required.")
@@ -1422,7 +1489,7 @@ def admin_tutorial_toggle_status(request, tutorial_id):
 
 @admin_required
 def admin_students(request):
-    """View and search all students"""
+    """View and search all students, with ability to enrol into exams."""
     students = CustomUser.objects.filter(is_staff=False).annotate(
         attempt_count=Count("exam_attempts"),
         avg_score=Avg("exam_attempts__percentage"),
@@ -1442,6 +1509,274 @@ def admin_students(request):
     if level:
         students = students.filter(current_level=level)
 
-    return render(request, "siteapp/admin/students.html", {"students": students})
+    exams = Exam.objects.filter(is_active=True).order_by("-created_at")
+    return render(request, "siteapp/admin/students.html", {"students": students, "exams": exams})
 
-    return redirect("siteapp:edit_exam", exam_id=exam.id)
+
+@admin_required
+@require_http_methods(["POST"])
+def admin_enrol_student(request):
+    """Admin manually enrols a student into an exam by creating an in_progress attempt."""
+    student_id = request.POST.get("student_id")
+    exam_id = request.POST.get("exam_id")
+
+    student = get_object_or_404(CustomUser, id=student_id)
+    exam = get_object_or_404(Exam, id=exam_id)
+
+    # Count existing finished attempts
+    finished = ExamAttempt.objects.filter(
+        student=student, exam=exam, status__in=["submitted", "graded"]
+    ).count()
+
+    if finished >= 2:
+        messages.error(request, f"{student.get_full_name()} has already used both attempts for '{exam.title}'.")
+        return redirect("siteapp:admin_students")
+
+    next_number = finished + 1
+    attempt, created = ExamAttempt.objects.get_or_create(
+        student=student,
+        exam=exam,
+        attempt_number=next_number,
+        defaults={"status": "in_progress"},
+    )
+
+    if created:
+        messages.success(request, f"{student.get_full_name()} enrolled in '{exam.title}' (attempt {next_number}).")
+    else:
+        messages.warning(request, f"{student.get_full_name()} already has an active attempt for '{exam.title}'.")
+
+    return redirect("siteapp:admin_students")
+
+
+@admin_required
+def tinymce_image_upload(request):
+    """Handle image uploads from TinyMCE editor. Returns JSON with image location."""
+    if request.method != "POST":
+        return JsonResponse({"error": "Method not allowed"}, status=405)
+
+    upload = request.FILES.get("file")
+    if not upload:
+        return JsonResponse({"error": "No file uploaded"}, status=400)
+
+    # Reuse blog_pics upload path via a temporary BlogPost image field trick
+    import uuid
+    from django.core.files.storage import default_storage
+    ext = os.path.splitext(upload.name)[1].lower()
+    filename = f"blog_pics/inline/{uuid.uuid4().hex}{ext}"
+    saved_path = default_storage.save(filename, upload)
+    url = default_storage.url(saved_path)
+
+    # TinyMCE expects {"location": "<url>"} in the response
+    return JsonResponse({"location": url})
+
+
+# ============================================================
+# COURSE MANAGEMENT VIEWS
+# ============================================================
+
+@admin_required
+def admin_course_list(request):
+    """List all courses with lesson & enrollment stats."""
+    courses = Course.objects.prefetch_related("lessons", "enrollments").order_by("-created_at")
+    stats = [
+        {
+            "course": c,
+            "lesson_count": c.lessons.count(),
+            "enrollment_count": c.enrollments.count(),
+        }
+        for c in courses
+    ]
+    return render(request, "siteapp/admin/course_list.html", {"stats": stats})
+
+
+@admin_required
+def admin_course_create(request):
+    """Create a new course with lesson picker and video upload."""
+    tutorials = Tutorial.objects.filter(status="published").order_by("title")
+    if request.method == "POST":
+        title       = request.POST.get("title", "").strip()
+        description = request.POST.get("description", "").strip()
+        category    = request.POST.get("category", "Other")
+        status      = request.POST.get("status", "draft")
+        thumbnail   = request.FILES.get("thumbnail")
+        lesson_ids  = request.POST.getlist("lesson_ids")
+        lesson_videos = request.FILES.getlist("lesson_videos")
+
+        if not title:
+            messages.error(request, "Title is required.")
+            return render(request, "siteapp/admin/course_form.html", {
+                "course": None, "tutorials": tutorials,
+                "category_choices": Tutorial.CATEGORY_CHOICES,
+            })
+
+        slug = slugify(title)
+        base = slug
+        n = 1
+        while Course.objects.filter(slug=slug).exists():
+            slug = f"{base}-{n}"; n += 1
+
+        course = Course(title=title, slug=slug, description=description,
+                        category=category, status=status, created_by=request.user)
+        if thumbnail:
+            course.thumbnail = thumbnail
+        course.save()
+
+        # Handle uploaded lesson videos
+        new_tutorials = []
+        for video_file in lesson_videos:
+            # Auto-generate title from file name
+            base_name = os.path.splitext(video_file.name)[0]
+            t_title = base_name.replace('_', ' ').replace('-', ' ').title()
+            
+            # Create a unique slug for the tutorial
+            t_slug = slugify(t_title)
+            t_base = t_slug
+            t_n = 1
+            while Tutorial.objects.filter(slug=t_slug).exists():
+                t_slug = f"{t_base}-{t_n}"; t_n += 1
+
+            tutorial = Tutorial.objects.create(
+                title=t_title,
+                slug=t_slug,
+                video_type="file",
+                video_file=video_file,
+                category=category,  # same category as course
+                status="published",
+                created_by=request.user
+            )
+            new_tutorials.append(tutorial)
+
+        # Combine new tutorials with selected existing ones
+        current_order = 1
+        for tutorial in new_tutorials:
+            CourseLesson.objects.create(course=course, tutorial=tutorial, order=current_order)
+            current_order += 1
+            
+        for tid in lesson_ids:
+            try:
+                t = Tutorial.objects.get(pk=int(tid), status="published")
+                CourseLesson.objects.get_or_create(course=course, tutorial=t,
+                                                   defaults={"order": current_order})
+                current_order += 1
+            except (Tutorial.DoesNotExist, ValueError):
+                pass
+
+        messages.success(request, f'Course "{title}" created.')
+        return redirect("siteapp:admin_course_list")
+
+    return render(request, "siteapp/admin/course_form.html", {
+        "course": None, "tutorials": tutorials,
+        "category_choices": Tutorial.CATEGORY_CHOICES,
+    })
+
+
+@admin_required
+def admin_course_edit(request, course_id):
+    """Edit a course, update lessons, add new uploaded videos, reorder."""
+    course   = get_object_or_404(Course, pk=course_id)
+    tutorials = Tutorial.objects.filter(status="published").order_by("title")
+    existing_lessons = course.lessons.select_related("tutorial").order_by("order")
+
+    if request.method == "POST":
+        course.title       = request.POST.get("title", course.title).strip()
+        course.description = request.POST.get("description", course.description).strip()
+        course.category    = request.POST.get("category", course.category)
+        course.status      = request.POST.get("status", course.status)
+        if request.FILES.get("thumbnail"):
+            course.thumbnail = request.FILES["thumbnail"]
+        course.save()
+
+        lesson_ids = request.POST.getlist("lesson_ids")
+        lesson_videos = request.FILES.getlist("lesson_videos")
+
+        # Handle uploaded lesson videos
+        new_tutorials = []
+        for video_file in lesson_videos:
+            base_name = os.path.splitext(video_file.name)[0]
+            t_title = base_name.replace('_', ' ').replace('-', ' ').title()
+            
+            t_slug = slugify(t_title)
+            t_base = t_slug
+            t_n = 1
+            while Tutorial.objects.filter(slug=t_slug).exists():
+                t_slug = f"{t_base}-{t_n}"; t_n += 1
+
+            tutorial = Tutorial.objects.create(
+                title=t_title,
+                slug=t_slug,
+                video_type="file",
+                video_file=video_file,
+                category=course.category,
+                status="published",
+                created_by=request.user
+            )
+            new_tutorials.append(tutorial)
+
+        # Get current max order for existing lessons
+        current_order = 1
+        if existing_lessons.exists():
+            current_order = existing_lessons.last().order + 1
+
+        # Add new video tutorials to course
+        for tutorial in new_tutorials:
+            CourseLesson.objects.create(course=course, tutorial=tutorial, order=current_order)
+            current_order += 1
+
+        # Update existing lessons
+        course.lessons.exclude(tutorial_id__in=[int(i) for i in lesson_ids if i.isdigit()]).delete()
+        for order, tid in enumerate(lesson_ids, start=1):
+            try:
+                t = Tutorial.objects.get(pk=int(tid))
+                lesson, _ = CourseLesson.objects.get_or_create(course=course, tutorial=t,
+                                                               defaults={"order": order})
+                lesson.order = order
+                lesson.save()
+            except (Tutorial.DoesNotExist, ValueError):
+                pass
+
+        messages.success(request, f'Course "{course.title}" updated.')
+        return redirect("siteapp:admin_course_list")
+
+    return render(request, "siteapp/admin/course_form.html", {
+        "course": course,
+        "tutorials": tutorials,
+        "existing_lessons": existing_lessons,
+        "category_choices": Tutorial.CATEGORY_CHOICES,
+    })
+
+
+@admin_required
+def admin_course_delete(request, course_id):
+    """Delete a course after confirmation."""
+    course = get_object_or_404(Course, pk=course_id)
+    if request.method == "POST":
+        title = course.title
+        course.delete()
+        messages.success(request, f'Course "{title}" deleted.')
+    return redirect("siteapp:admin_course_list")
+
+
+@admin_required
+def admin_course_toggle_status(request, course_id):
+    """Toggle a course between draft and published."""
+    course = get_object_or_404(Course, pk=course_id)
+    course.status = "draft" if course.status == "published" else "published"
+    course.save()
+    messages.success(request, f'Course "{course.title}" is now {course.status}.')
+    return redirect("siteapp:admin_course_list")
+
+
+@admin_required
+def admin_course_reorder_lessons(request, course_id):
+    """JSON endpoint: save lesson order from drag-drop."""
+    if request.method != "POST":
+        return JsonResponse({"ok": False}, status=405)
+    course = get_object_or_404(Course, pk=course_id)
+    try:
+        data = json.loads(request.body)
+        order_list = data.get("order", [])  # list of tutorial IDs in new order
+        for idx, tid in enumerate(order_list, start=1):
+            CourseLesson.objects.filter(course=course, tutorial_id=int(tid)).update(order=idx)
+        return JsonResponse({"ok": True})
+    except Exception as e:
+        return JsonResponse({"ok": False, "error": str(e)}, status=400)

@@ -47,6 +47,12 @@ class CustomUser(AbstractUser):
     class Meta:
         verbose_name = "Student"
         verbose_name_plural = "Students"
+        indexes = [
+            # Speeds up the common analytics filter: filter(is_active_student=True)
+            models.Index(fields=["is_active_student"], name="user_active_student_idx"),
+            # Speeds up lookup by student_id in search / admin views
+            models.Index(fields=["student_id"], name="user_student_id_idx"),
+        ]
 
     def __str__(self):
         return f"{self.get_full_name()} ({self.student_id})"
@@ -84,13 +90,13 @@ class Exam(models.Model):
     passing_marks = models.IntegerField(default=50)
 
     # Exam settings
-    is_active = models.BooleanField(default=True)
-    start_date = models.DateTimeField()
-    end_date = models.DateTimeField()
+    is_active = models.BooleanField(default=True, db_index=True)
+    start_date = models.DateTimeField(db_index=True)
+    end_date = models.DateTimeField(db_index=True)
 
     # Admin controls
     is_held = models.BooleanField(
-        default=False, help_text="Hold exam from being taken by students"
+        default=False, db_index=True, help_text="Hold exam from being taken by students"
     )
     hold_reason = models.TextField(blank=True, help_text="Reason for holding the exam")
     enable_instant_grading = models.BooleanField(
@@ -106,6 +112,42 @@ class Exam(models.Model):
         default=False, help_text="Randomize answer options for MCQs"
     )
 
+    # ---- v3 exam engine settings ----------------------------------------
+    EXAM_TYPE_CHOICES = [
+        ("exam", "Exam"),
+        ("test", "Test"),
+        ("quiz", "Quiz"),
+        ("practice", "Practice (unlimited, untimed feedback)"),
+    ]
+    RESULTS_VISIBILITY_CHOICES = [
+        ("immediate", "Immediately after submission"),
+        ("after_close", "After the exam window closes"),
+        ("manual", "Only when released by an instructor"),
+    ]
+    exam_type = models.CharField(max_length=20, choices=EXAM_TYPE_CHOICES, default="exam", db_index=True)
+    instructions = models.TextField(blank=True, help_text="Shown on the start screen")
+    max_attempts = models.PositiveSmallIntegerField(default=2, help_text="0 = unlimited")
+    access_code = models.CharField(max_length=40, blank=True, help_text="Optional code students must enter to start")
+    question_pool_size = models.PositiveIntegerField(
+        default=0, help_text="Serve a random subset of N questions per student (0 = all questions)"
+    )
+    negative_marking_pct = models.PositiveSmallIntegerField(
+        default=0, help_text="% of a question's marks deducted for a wrong objective answer"
+    )
+    require_fullscreen = models.BooleanField(default=False)
+    track_tab_switches = models.BooleanField(default=True)
+    max_tab_switches = models.PositiveSmallIntegerField(
+        default=0, help_text="Auto-submit after this many tab switches (0 = warn only)"
+    )
+    allow_back_navigation = models.BooleanField(default=True)
+    one_question_per_page = models.BooleanField(default=False)
+    results_visibility = models.CharField(max_length=20, choices=RESULTS_VISIBILITY_CHOICES, default="immediate")
+    results_released = models.BooleanField(default=False)
+    classroom = models.ForeignKey(
+        "Classroom", on_delete=models.SET_NULL, null=True, blank=True, related_name="exams",
+        help_text="Restrict to students enrolled in this classroom (blank = everyone)",
+    )
+
     # categories
 
     CATEGORY_CHOICES = [
@@ -117,9 +159,14 @@ class Exam(models.Model):
         ("Networks", "Computer Networks"),
         ("Vb.net", "Visual Basic Programming"),
         ("os", "Operating Systems"),
+        ("javascript", "JavaScript"),
+        ("c", "C Programming"),
+        ("cpp", "C++ Programming"),
+        ("csharp", "C# Programming"),
+        ("theory", "Computer Science Theory"),
         ("other", "Other"),
     ]
-    category = models.CharField(max_length=50, choices=CATEGORY_CHOICES)
+    category = models.CharField(max_length=50, choices=CATEGORY_CHOICES, db_index=True)
 
     # difficulty level
     LEVEL_CHOICES = [
@@ -127,24 +174,51 @@ class Exam(models.Model):
         ("intermediate", "Intermediate"),
         ("advanced", "Advanced"),
     ]
-    level = models.CharField(max_length=20, choices=LEVEL_CHOICES, default="beginner")
+    level = models.CharField(max_length=20, choices=LEVEL_CHOICES, default="beginner", db_index=True)
     created_by = models.ForeignKey(
         CustomUser, on_delete=models.CASCADE, related_name="created_exams"
     )
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ["-created_at"]
         verbose_name = "Exam"
         verbose_name_plural = "Exams"
+        indexes = [
+            models.Index(fields=["is_active", "is_held", "start_date", "end_date"], name="exam_availability_idx"),
+            models.Index(fields=["category", "is_active"], name="exam_category_active_idx"),
+        ]
 
     def __str__(self):
         return self.title
 
     def is_available(self):
         now = timezone.now()
-        return self.is_active and self.start_date <= now <= self.end_date
+        return self.is_active and not self.is_held and self.start_date <= now <= self.end_date
+
+    @property
+    def is_practice(self):
+        return self.exam_type == "practice"
+
+    def attempts_allowed(self):
+        """None means unlimited."""
+        if self.is_practice or self.max_attempts == 0:
+            return None
+        return self.max_attempts
+
+    def results_visible(self):
+        if self.results_visibility == "immediate":
+            return True
+        if self.results_visibility == "after_close":
+            return timezone.now() > self.end_date or self.results_released
+        return self.results_released
+
+    def question_count(self):
+        n = self.questions.count()
+        if self.question_pool_size and self.question_pool_size < n:
+            return self.question_pool_size
+        return n
 
 
 class Question(models.Model):
@@ -158,8 +232,12 @@ class Question(models.Model):
         ("true_false", "True/False"),
         ("short_answer", "Short Answer"),
         ("essay", "Essay"),
-        ("code", "programming"),
+        ("code", "Programming"),
+        ("multi_select", "Multiple Select (choose all that apply)"),
+        ("fill_blank", "Fill in the Blank"),
+        ("numeric", "Numeric Answer"),
     ]
+    OBJECTIVE_TYPES = ("mcq", "true_false", "multi_select", "fill_blank", "numeric")
     question_type = models.CharField(
         max_length=20, choices=QUESTION_TYPE_CHOICES, default="mcq"
     )
@@ -167,16 +245,34 @@ class Question(models.Model):
     marks = models.IntegerField(default=1)
     order = models.IntegerField(default=0, help_text="Question order in exam")
 
-    # For MCQ questions
-    option_a = models.CharField(max_length=500, blank=True)
-    option_b = models.CharField(max_length=500, blank=True)
-    option_c = models.CharField(max_length=500, blank=True)
-    option_d = models.CharField(max_length=500, blank=True)
-    correct_answer = models.CharField(
-        max_length=500, help_text="Correct answer or answer key"
-    )
+    # For MCQ questions — TextField so options can hold lengthy technical content
+    option_a = models.TextField(blank=True)
+    option_b = models.TextField(blank=True)
+    option_c = models.TextField(blank=True)
+    option_d = models.TextField(blank=True)
+    option_e = models.TextField(blank=True)
+    option_f = models.TextField(blank=True)
+    correct_answer = models.TextField(help_text="Correct answer or answer key")
 
     explanation = models.TextField(blank=True, help_text="Explanation for the answer")
+
+    # ---- v3 fields --------------------------------------------------------
+    DIFFICULTY_CHOICES = [("easy", "Easy"), ("medium", "Medium"), ("hard", "Hard")]
+    accepted_answers = models.TextField(
+        blank=True, help_text="Extra accepted answers for fill-in / short questions, one per line"
+    )
+    case_sensitive = models.BooleanField(default=False)
+    numeric_tolerance = models.FloatField(default=0, help_text="Allowed +/- difference for numeric answers")
+    code_language = models.CharField(max_length=30, blank=True, help_text="Language for programming questions")
+    starter_code = models.TextField(blank=True)
+    test_cases = models.JSONField(
+        default=list, blank=True,
+        help_text='List of {"input": "...", "expected": "...", "hidden": false, "weight": 1}',
+    )
+    rubric = models.TextField(blank=True, help_text="Marking guide passed to the AI grader")
+    topic = models.CharField(max_length=120, blank=True, db_index=True)
+    difficulty = models.CharField(max_length=10, choices=DIFFICULTY_CHOICES, default="medium")
+    image = models.ImageField(upload_to="questions/", blank=True, null=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -187,6 +283,29 @@ class Question(models.Model):
 
     def __str__(self):
         return f"{self.exam.title} - Q{self.order}"
+
+    @property
+    def get_choices(self):
+        """Return list of (letter, text) tuples for non-empty MCQ options."""
+        return [
+            (letter, text)
+            for letter, text in [
+                ("A", self.option_a),
+                ("B", self.option_b),
+                ("C", self.option_c),
+                ("D", self.option_d),
+                ("E", self.option_e),
+                ("F", self.option_f),
+            ]
+            if text
+        ]
+
+    @property
+    def is_objective(self):
+        return self.question_type in self.OBJECTIVE_TYPES
+
+    def visible_test_cases(self):
+        return [t for t in (self.test_cases or []) if not t.get("hidden")]
 
 
 class ExamAttempt(models.Model):
@@ -209,7 +328,7 @@ class ExamAttempt(models.Model):
         ("graded", "Graded"),
     ]
     status = models.CharField(
-        max_length=20, choices=STATUS_CHOICES, default="in_progress"
+        max_length=20, choices=STATUS_CHOICES, default="in_progress", db_index=True
     )
     score = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
     percentage = models.DecimalField(
@@ -220,40 +339,70 @@ class ExamAttempt(models.Model):
     ai_graded = models.BooleanField(default=False)
     ai_feedback = models.TextField(blank=True)
 
-    created_at = models.DateTimeField(auto_now_add=True)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     attempt_number = models.PositiveSmallIntegerField(
         default=1, help_text="1 = first attempt, 2 = second attempt"
     )
 
+    # ---- v3 engine state ----------------------------------------------------
+    deadline = models.DateTimeField(null=True, blank=True, help_text="Server-enforced end time")
+    question_order = models.JSONField(default=list, blank=True)
+    option_orders = models.JSONField(default=dict, blank=True)
+    flagged = models.JSONField(default=list, blank=True)
+    tab_switches = models.PositiveIntegerField(default=0)
+    proctor_log = models.JSONField(default=list, blank=True)
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    auto_submitted = models.BooleanField(default=False)
+
     class Meta:
         ordering = ["-created_at"]
         verbose_name = "Exam Attempt"
         verbose_name_plural = "Exam Attempts"
         unique_together = ["student", "exam", "attempt_number"]
+        indexes = [
+            models.Index(fields=["student", "status"], name="attempt_student_status_idx"),
+            models.Index(fields=["student", "exam"], name="attempt_student_exam_idx"),
+            models.Index(fields=["status", "created_at"], name="attempt_status_created_idx"),
+        ]
 
     def __str__(self):
         return f"{self.student.get_full_name()} - {self.exam.title}"
 
     def calculate_score(self):
-        """Calculate total score from answers"""
+        """Calculate total score from answers.
+
+        Uses update_fields so this method NEVER overwrites status, ai_graded,
+        or any other field — only score and percentage are touched.
+        """
         answers = self.answers.all()
         total_score = sum(
             answer.marks_obtained for answer in answers if answer.marks_obtained
         )
         self.score = total_score
 
-        # Calculate percentage
         if self.exam.total_marks > 0:
-            self.percentage = (total_score / self.exam.total_marks) * 100
+            self.percentage = round((total_score / self.exam.total_marks) * 100, 2)
+        else:
+            self.percentage = 0
 
-        self.save()
+        # update_fields is critical: prevents overwriting status when called
+        # mid-grading (e.g. from inside a background thread).
+        ExamAttempt.objects.filter(pk=self.pk).update(
+            score=self.score,
+            percentage=self.percentage,
+        )
         return self.score
 
     def is_passed(self):
         """Check if student passed the exam"""
         return self.score >= self.exam.passing_marks if self.score else False
+
+    def seconds_remaining(self):
+        if not self.deadline:
+            return None
+        return max(0, int((self.deadline - timezone.now()).total_seconds()))
 
 
 class Answer(models.Model):
@@ -272,6 +421,7 @@ class Answer(models.Model):
     # AI grading for subjective answers
     ai_graded = models.BooleanField(default=False)
     ai_feedback = models.TextField(blank=True)
+    test_results = models.JSONField(default=list, blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -287,12 +437,18 @@ class Answer(models.Model):
 
     def check_answer(self):
         """Check if answer is correct (for MCQ/True-False)"""
-        if self.question.question_type in ["mcq", "true_false"]:
-            self.is_correct = (
-                self.answer_text.strip().lower()
-                == self.question.correct_answer.strip().lower()
-            )
-            self.marks_obtained = self.question.marks if self.is_correct else 0
+        from . import grading_rules as rules
+
+        q = self.question
+        if q.question_type in Question.OBJECTIVE_TYPES:
+            frac = rules.grade_objective(
+                q.question_type, self.answer_text, q.correct_answer,
+                options={letter: text for letter, text in q.get_choices},
+                accepted=rules.split_lines(q.accepted_answers),
+                case_sensitive=q.case_sensitive, tolerance=q.numeric_tolerance,
+            ) or 0.0
+            self.is_correct = frac >= 0.999
+            self.marks_obtained = round(q.marks * frac, 2)
             self.save()
         return self.is_correct
 
@@ -350,12 +506,43 @@ class DownloadResource(models.Model):
         ("paper_2", "Question Papers - Paper 2"),
         ("cs_books", "Computer Science Books"),
         ("qa", "Questions & Answers"),
+        ("marking_schemes", "Marking Schemes"),
+        ("revision", "Revision Notes"),
+        ("worksheets", "Worksheets & Practicals"),
+        ("other", "Other Resources"),
+    ]
+    LEVEL_CHOICES = [
+        ("", "Any level"),
+        ("olevel", "O-Level"),
+        ("alevel", "A-Level"),
+        ("tertiary", "College / University"),
+        ("general", "General"),
     ]
     category = models.CharField(max_length=50, choices=CATEGORY_CHOICES)
     file = models.FileField(upload_to="downloads/")
     file_size = models.CharField(max_length=20, blank=True)
     is_active = models.BooleanField(default=True)
     download_count = models.IntegerField(default=0)
+
+    # v3 metadata
+    subject = models.CharField(max_length=80, blank=True, default="Computer Science")
+    level = models.CharField(max_length=20, choices=LEVEL_CHOICES, blank=True, default="")
+    year = models.PositiveIntegerField(null=True, blank=True)
+    tags = models.CharField(max_length=200, blank=True, help_text="Comma separated")
+    requires_login = models.BooleanField(default=True)
+    featured = models.BooleanField(default=False)
+
+    @property
+    def extension(self):
+        name = (self.file.name or "").lower()
+        return name.rsplit(".", 1)[-1] if "." in name else ""
+
+    @property
+    def is_pdf(self):
+        return self.extension == "pdf"
+
+    def tag_list(self):
+        return [t.strip() for t in (self.tags or "").split(",") if t.strip()]
 
     uploaded_by = models.ForeignKey(
         CustomUser, on_delete=models.CASCADE, related_name="uploaded_resources"
@@ -493,6 +680,15 @@ class BlogPost(models.Model):
 
     def __str__(self):
         return self.title
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            # Speeds up ORDER BY -created_at on home page and blog listing
+            models.Index(fields=["-created_at"], name="blogpost_created_at_idx"),
+            # Speeds up category-filtered queries
+            models.Index(fields=["category"], name="blogpost_category_idx"),
+        ]
 
     def get_absolute_url(self):
         from django.urls import reverse
@@ -895,6 +1091,114 @@ class VideoProgress(models.Model):
 
 
 # =============================================
+# COURSES (curated playlists of tutorials)
+# =============================================
+
+class Course(models.Model):
+    STATUS_CHOICES = [
+        ("draft", "Draft"),
+        ("published", "Published"),
+    ]
+
+    title = models.CharField(max_length=200)
+    slug = models.SlugField(unique=True, blank=True)
+    description = models.TextField(blank=True)
+    thumbnail = models.ImageField(upload_to="courses/thumbnails/", blank=True, null=True)
+    category = models.CharField(
+        max_length=50,
+        choices=Tutorial.CATEGORY_CHOICES,
+        default="Other",
+    )
+    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default="draft")
+    created_by = models.ForeignKey(
+        CustomUser, on_delete=models.SET_NULL, null=True, blank=True,
+        related_name="courses_created",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name = "Course"
+        verbose_name_plural = "Courses"
+
+    def __str__(self):
+        return self.title
+
+    def lesson_count(self):
+        return self.lessons.count()
+
+    def enrollment_count(self):
+        return self.enrollments.count()
+
+
+class CourseLesson(models.Model):
+    """Ordered join table linking a Course to its Tutorial lessons."""
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="lessons")
+    tutorial = models.ForeignKey(Tutorial, on_delete=models.CASCADE, related_name="course_lessons")
+    order = models.PositiveIntegerField(default=1, help_text="Lesson sequence number")
+    title_override = models.CharField(
+        max_length=200, blank=True,
+        help_text="Optional lesson title that overrides the tutorial title"
+    )
+
+    class Meta:
+        unique_together = [("course", "tutorial")]
+        ordering = ["order"]
+        verbose_name = "Course Lesson"
+        verbose_name_plural = "Course Lessons"
+
+    def __str__(self):
+        return f"{self.course.title} — Lesson {self.order}: {self.display_title}"
+
+    @property
+    def display_title(self):
+        return self.title_override or self.tutorial.title
+
+
+class CourseEnrollment(models.Model):
+    """Tracks a student's overall enrollment and progress in a Course."""
+    student = models.ForeignKey(
+        CustomUser, on_delete=models.CASCADE, related_name="course_enrollments"
+    )
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name="enrollments")
+    enrolled_at = models.DateTimeField(auto_now_add=True)
+    completed = models.BooleanField(default=False)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    progress_pct = models.FloatField(default=0, help_text="0-100 calculated from lesson completions")
+
+    class Meta:
+        unique_together = [("student", "course")]
+        verbose_name = "Course Enrollment"
+        verbose_name_plural = "Course Enrollments"
+
+    def __str__(self):
+        return f"{self.student.get_full_name()} → {self.course.title} ({self.progress_pct:.0f}%)"
+
+    def recalculate_progress(self):
+        """Recompute progress_pct and mark completed when all lessons done."""
+        lesson_ids = self.course.lessons.values_list("tutorial_id", flat=True)
+        total = len(lesson_ids)
+        if total == 0:
+            self.progress_pct = 0
+            self.completed = False
+            self.save()
+            return
+
+        done = VideoProgress.objects.filter(
+            student=self.student,
+            tutorial_id__in=lesson_ids,
+            completed=True,
+        ).count()
+
+        self.progress_pct = round((done / total) * 100, 1)
+        if done >= total and not self.completed:
+            self.completed = True
+            self.completed_at = timezone.now()
+        self.save()
+
+
+# =============================================
 # REAL-TIME NOTIFICATIONS & CHAT
 # =============================================
 
@@ -922,6 +1226,10 @@ class Notification(models.Model):
         ordering = ["-created_at"]
         verbose_name = "Notification"
         verbose_name_plural = "Notifications"
+        indexes = [
+            # Fetched together on every page load for the notification badge
+            models.Index(fields=["user", "is_read"], name="notif_user_read_idx"),
+        ]
 
     def __str__(self):
         return f"{self.user.get_full_name()} - {self.title}"
@@ -986,3 +1294,9 @@ class TutorMessage(models.Model):
 
     def __str__(self):
         return f"{self.role}: {self.content[:50]}..."
+
+
+# =============================================
+# v3 PLATFORM MODELS (live classes, IDE, diagrams, community)
+# =============================================
+from .models_v3 import *  # noqa: E402,F401,F403

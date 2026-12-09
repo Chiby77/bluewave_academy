@@ -40,7 +40,7 @@ CSRF_TRUSTED_ORIGINS = [
     o.strip()
     for o in os.environ.get(
         "CSRF_TRUSTED_ORIGINS",
-        "http://localhost:5000,http://127.0.0.1:8000,http://localhost:8000",
+        "http://localhost:5000,http://127.0.0.1:8000,http://localhost:8000,https://bluewaveacademy-production.up.railway.app,https://*.up.railway.app",
     ).split(",")
     if o.strip()
 ]
@@ -55,16 +55,28 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "django.contrib.postgres",    # Required for AddIndexConcurrently migrations
     "channels",
     "storages",          # django-storages (Supabase S3 backend)
+    "rest_framework",
+    "rest_framework.authtoken",
+    "corsheaders",
     "siteapp",
 ]
+
+try:
+    import django_celery_beat
+    INSTALLED_APPS.append("django_celery_beat")
+except ImportError:
+    pass
+
 
 # ---------------------------------------------------------------------------
 # MIDDLEWARE
 # ---------------------------------------------------------------------------
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "corsheaders.middleware.CorsMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",   # serve static files efficiently
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -99,7 +111,7 @@ ASGI_APPLICATION = "siteproject.asgi.application"
 # ---------------------------------------------------------------------------
 # DATABASE — Railway PostgreSQL via DATABASE_URL (preferred) or explicit vars
 # ---------------------------------------------------------------------------
-_DATABASE_URL = os.environ.get("DATABASE_URL", "")
+_DATABASE_URL = os.environ.get("DATABASE_URL") or os.environ.get("DATABASE_PUBLIC_URL", "")
 
 if _DATABASE_URL:
     # Railway injects DATABASE_URL automatically when you add a Postgres plugin.
@@ -113,15 +125,15 @@ if _DATABASE_URL:
     }
     # Force psycopg3 driver (psycopg[binary] installed)
     DATABASES["default"]["ENGINE"] = "django.db.backends.postgresql"
-elif os.environ.get("DATABASE_ENGINE", "sqlite3") == "postgresql":
+elif os.environ.get("PGHOST") or os.environ.get("POSTGRES_HOST") or os.environ.get("DATABASE_ENGINE", "sqlite3") == "postgresql":
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.postgresql",
-            "NAME": os.environ.get("POSTGRES_NAME", "bluewave"),
-            "USER": os.environ.get("POSTGRES_USER", "postgres"),
-            "PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
-            "HOST": os.environ.get("POSTGRES_HOST", "localhost"),
-            "PORT": os.environ.get("POSTGRES_PORT", "5432"),
+            "NAME": os.environ.get("PGDATABASE", os.environ.get("POSTGRES_DB", os.environ.get("POSTGRES_NAME", "bluewave"))),
+            "USER": os.environ.get("PGUSER", os.environ.get("POSTGRES_USER", "postgres")),
+            "PASSWORD": os.environ.get("PGPASSWORD", os.environ.get("POSTGRES_PASSWORD", "")),
+            "HOST": os.environ.get("PGHOST", os.environ.get("POSTGRES_HOST", "localhost")),
+            "PORT": os.environ.get("PGPORT", os.environ.get("POSTGRES_PORT", "5432")),
             "CONN_MAX_AGE": 600,
             "CONN_HEALTH_CHECKS": True,
             "OPTIONS": {
@@ -132,14 +144,21 @@ elif os.environ.get("DATABASE_ENGINE", "sqlite3") == "postgresql":
         }
     }
 else:
-    # Local SQLite fallback
+    # Local SQLite fallback with high-concurrency WAL mode
     DATABASES = {
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
             "OPTIONS": {
-                "timeout": 20,
+                "timeout": 60,
                 "check_same_thread": False,
+                "init_command": (
+                    "PRAGMA journal_mode=WAL;"
+                    "PRAGMA synchronous=NORMAL;"
+                    "PRAGMA busy_timeout=60000;"
+                    "PRAGMA cache_size=-64000;"
+                    "PRAGMA mmap_size=268435456;"
+                ),
             },
             "CONN_MAX_AGE": 60,
         }
@@ -148,7 +167,14 @@ else:
 # ---------------------------------------------------------------------------
 # CHANNELS — WebSocket layer
 # ---------------------------------------------------------------------------
-REDIS_URL = os.environ.get("REDIS_URL", "")
+REDIS_URL = os.environ.get("REDIS_URL") or os.environ.get("REDIS_PUBLIC_URL", "")
+
+if not REDIS_URL and os.environ.get("REDISHOST"):
+    _r_host = os.environ.get("REDISHOST")
+    _r_port = os.environ.get("REDISPORT", "6379")
+    _r_user = os.environ.get("REDISUSER", "default")
+    _r_pass = os.environ.get("REDISPASSWORD", os.environ.get("REDIS_PASSWORD", ""))
+    REDIS_URL = f"redis://{_r_user}:{_r_pass}@{_r_host}:{_r_port}/0" if _r_pass else f"redis://{_r_host}:{_r_port}/0"
 
 if REDIS_URL:
     CHANNEL_LAYERS = {
@@ -198,11 +224,15 @@ STATIC_URL = "/static/"
 STATICFILES_DIRS = [os.path.join(BASE_DIR, "static")]
 STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
 
-# WhiteNoise: Brotli + gzip compression, long-lived cache headers for
-# fingerprinted files, no-cache for non-fingerprinted ones.
+# WhiteNoise: Brotli + gzip compression
+# Uses CompressedManifestStaticFilesStorage in production and regular static storage in DEBUG/test
 STORAGES = {
     "staticfiles": {
-        "BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage",
+        "BACKEND": (
+            "whitenoise.storage.CompressedStaticFilesStorage"
+            if DEBUG
+            else "whitenoise.storage.CompressedManifestStaticFilesStorage"
+        ),
     },
     # Media backend is set below — depends on whether Supabase is configured.
     "default": {
@@ -218,15 +248,15 @@ SUPABASE_SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_KEY", "")
 SUPABASE_ANON_KEY   = os.environ.get("SUPABASE_ANON_KEY", "")
 
 # Supabase S3-compatible credentials
-# Found in: Supabase Dashboard → Project Settings → Storage → S3 Connection
-SUPABASE_S3_ENDPOINT   = os.environ.get("SUPABASE_S3_ENDPOINT", "")    # e.g. https://<ref>.supabase.co/storage/v1/s3
-SUPABASE_S3_REGION     = os.environ.get("SUPABASE_S3_REGION", "auto")
-SUPABASE_S3_ACCESS_KEY = os.environ.get("SUPABASE_S3_ACCESS_KEY", "")  # S3 Access Key ID
-SUPABASE_S3_SECRET_KEY = os.environ.get("SUPABASE_S3_SECRET_KEY", "")  # S3 Secret Access Key
+# Supabase S3-compatible credentials (supports Railway generic S3 vars)
+SUPABASE_S3_ENDPOINT   = os.environ.get("ENDPOINT") or os.environ.get("SUPABASE_S3_ENDPOINT", "")
+SUPABASE_S3_REGION     = os.environ.get("REGION") or os.environ.get("SUPABASE_S3_REGION", "auto")
+SUPABASE_S3_ACCESS_KEY = os.environ.get("ACCESS_KEY_ID") or os.environ.get("SUPABASE_S3_ACCESS_KEY", "")
+SUPABASE_S3_SECRET_KEY = os.environ.get("SECRET_ACCESS_KEY") or os.environ.get("SUPABASE_S3_SECRET_KEY", "")
 
-# Bucket names (create these in the Supabase dashboard)
-SUPABASE_MEDIA_BUCKET  = os.environ.get("SUPABASE_MEDIA_BUCKET", "media")
-SUPABASE_PAPERS_BUCKET = os.environ.get("SUPABASE_PAPERS_BUCKET", "papers")
+# Bucket names
+SUPABASE_MEDIA_BUCKET  = os.environ.get("BUCKET") or os.environ.get("SUPABASE_MEDIA_BUCKET", "media")
+SUPABASE_PAPERS_BUCKET = os.environ.get("BUCKET") or os.environ.get("SUPABASE_PAPERS_BUCKET", "papers")
 
 _supabase_configured = all([
     SUPABASE_S3_ENDPOINT,
@@ -265,7 +295,7 @@ FILE_UPLOAD_HANDLERS = [
 # ---------------------------------------------------------------------------
 # CACHE — Redis (production) / LocMem (dev)
 # ---------------------------------------------------------------------------
-_REDIS_CACHE_URL = os.environ.get("REDIS_URL", "") or os.environ.get("CACHE_URL", "")
+_REDIS_CACHE_URL = REDIS_URL or os.environ.get("CACHE_URL", "")
 
 if _REDIS_CACHE_URL:
     CACHES = {
@@ -408,3 +438,57 @@ LOGGING = {
         },
     },
 }
+
+# ---------------------------------------------------------------------------
+# CELERY — Background task queue using the existing Redis instance
+# ---------------------------------------------------------------------------
+try:
+    from celery.schedules import crontab
+    HAS_CELERY = True
+    if REDIS_URL:
+        CELERY_BROKER_URL = REDIS_URL
+        CELERY_RESULT_BACKEND = REDIS_URL
+        CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+    else:
+        # Development / Test mode without active Redis
+        CELERY_BROKER_URL = "memory://"
+        CELERY_RESULT_BACKEND = "cache+memory://"
+        CELERY_TASK_ALWAYS_EAGER = True
+        CELERY_TASK_EAGER_PROPAGATES = True
+
+    CELERY_ACCEPT_CONTENT = ["json"]
+    CELERY_TASK_SERIALIZER = "json"
+    CELERY_RESULT_SERIALIZER = "json"
+    CELERY_TIMEZONE = TIME_ZONE
+    CELERY_TASK_TRACK_STARTED = True
+
+    # Celery Beat — periodic task schedule (anti-stampede dashboard pre-warm)
+    CELERY_BEAT_SCHEDULE = {
+        "refresh-dashboard-stats": {
+            "task": "siteapp.tasks.refresh_dashboard_stats",
+            "schedule": 300,  # every 5 minutes
+        },
+        "expire-overdue-exam-attempts": {
+            "task": "siteapp.tasks.expire_overdue_exam_attempts",
+            "schedule": 120,  # every 2 minutes
+        },
+    }
+except ImportError:
+    HAS_CELERY = False
+
+# ---------------------------------------------------------------------------
+# DJANGO REST FRAMEWORK & CORS
+# ---------------------------------------------------------------------------
+REST_FRAMEWORK = {
+    "DEFAULT_AUTHENTICATION_CLASSES": (
+        "rest_framework.authentication.TokenAuthentication",
+        "rest_framework.authentication.SessionAuthentication",
+    ),
+    "DEFAULT_PERMISSION_CLASSES": (
+        "rest_framework.permissions.IsAuthenticated",
+    ),
+}
+
+# For mobile dev, you can allow all origins or restrict to local network IPs
+CORS_ALLOW_ALL_ORIGINS = True
+CORS_ALLOW_CREDENTIALS = True

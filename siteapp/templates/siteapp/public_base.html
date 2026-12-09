@@ -1,0 +1,111 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b1324">
+  <title>{% block title %}Bluewave Academy — Computer Science, done properly{% endblock %}</title>
+  <meta name="description" content="{% block meta_description %}Bluewave Academy (Harare, Zimbabwe): live online lectures, private lessons, auto-graded exams, a free online IDE for 30+ languages, AI diagram tools and past papers for Computer Science students.{% endblock %}">
+  <link rel="icon" href="{% static 'images/logo.svg' %}" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <link rel="stylesheet" href="{% static 'v3/bw.css' %}">
+  {% block extra_css %}{% endblock %}
+</head>
+<body class="bw-body bw-public">
+<div id="bw-toasts"></div>
+<div hidden>{% csrf_token %}</div>
+
+<header class="bw-pnav">
+  <div class="bw-container bw-pnav-inner">
+    <a class="bw-brand" href="{% url 'siteapp:home' %}">
+      <span class="bw-brand-mark"><i class="fa-solid fa-wave-square"></i></span>
+      <span><strong>Bluewave Academy</strong><span>LEARN · BUILD · EXCEL</span></span>
+    </a>
+    <nav class="bw-pnav-links" aria-label="Primary">
+      {% with active=request.resolver_match.url_name %}
+      <a href="{% url 'siteapp:home' %}" class="{% if active == 'home' %}active{% endif %}">Home</a>
+      <a href="{% url 'siteapp:about' %}" class="{% if active == 'about' %}active{% endif %}">About</a>
+      <a href="{% url 'siteapp:ide' %}" class="{% if active == 'ide' %}active{% endif %}">Code IDE</a>
+      <a href="{% url 'siteapp:diagram_studio' %}" class="{% if active == 'diagram_studio' %}active{% endif %}">Diagram AI</a>
+      <a href="{% url 'siteapp:downloads' %}" class="{% if active == 'downloads' %}active{% endif %}">Downloads</a>
+      <a href="{% url 'siteapp:community' %}" class="{% if 'community' in active %}active{% endif %}">Community</a>
+      <a href="{% url 'siteapp:blog' %}" class="{% if active == 'blog' %}active{% endif %}">Blog</a>
+      <a href="{% url 'siteapp:contact' %}" class="{% if active == 'contact' %}active{% endif %}">Contact</a>
+      {% endwith %}
+      {% if request.user.is_authenticated %}
+      <a class="bw-mobile-only" href="{% url 'siteapp:dashboard' %}" style="color:var(--bw-blue-2);">My portal →</a>
+      {% else %}
+      <a class="bw-mobile-only" href="{% url 'siteapp:login' %}">Sign in</a>
+      <a class="bw-mobile-only" href="{% url 'siteapp:register' %}" style="color:var(--bw-blue-2);">Join free →</a>
+      {% endif %}
+    </nav>
+    <div class="bw-pnav-cta">
+      {% if request.user.is_authenticated %}
+        <a class="bw-btn bw-btn-primary" href="{% url 'siteapp:dashboard' %}"><i class="fa-solid fa-gauge"></i> My portal</a>
+      {% else %}
+        <a class="bw-btn" href="{% url 'siteapp:login' %}">Sign in</a>
+        <a class="bw-btn bw-btn-primary" href="{% url 'siteapp:register' %}">Join free</a>
+      {% endif %}
+    </div>
+    <button class="bw-btn bw-btn-ghost bw-icon-btn bw-pnav-toggle" data-bw-pnav-toggle aria-label="Menu"><i class="fa-solid fa-bars"></i></button>
+  </div>
+</header>
+
+<main>{% block content %}{% endblock %}</main>
+
+<footer class="bw-footer">
+  <div class="bw-container">
+    <div class="bw-footer-grid">
+      <div>
+        <div class="bw-brand" style="padding:0 0 1rem;">
+          <span class="bw-brand-mark"><i class="fa-solid fa-wave-square"></i></span>
+          <span><strong>Bluewave Academy</strong><span>A BLUEWAVE TECHNOLOGIES COMPANY</span></span>
+        </div>
+        <p style="max-width:34ch;">Computer Science education from Harare — live classes, private lessons, real exams and real tools for students across Zimbabwe and beyond.</p>
+      </div>
+      <div>
+        <h4>Learn</h4>
+        <ul>
+          <li><a href="{% url 'siteapp:register' %}">Create an account</a></li>
+          <li><a href="{% url 'siteapp:downloads' %}">Past papers &amp; notes</a></li>
+          <li><a href="{% url 'siteapp:blog' %}">Blog</a></li>
+          <li><a href="{% url 'siteapp:community' %}">Community</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Tools</h4>
+        <ul>
+          <li><a href="{% url 'siteapp:ide' %}">Online IDE (30+ languages)</a></li>
+          <li><a href="{% url 'siteapp:diagram_studio' %}">ERD &amp; flowchart AI</a></li>
+          <li><a href="{% url 'siteapp:exam_list' %}">Online exams</a></li>
+          <li><a href="{% url 'siteapp:live_sessions' %}">Live classes</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4>Contact</h4>
+        <ul>
+          <li><i class="fa-solid fa-phone fa-xs"></i> 0718 176 525</li>
+          <li><a href="https://wa.me/263718176525" rel="noopener"><i class="fa-brands fa-whatsapp fa-xs"></i> WhatsApp</a></li>
+          <li><a href="mailto:info@bluewaveacademy.com"><i class="fa-solid fa-envelope fa-xs"></i> info@bluewaveacademy.com</a></li>
+          <li><i class="fa-solid fa-location-dot fa-xs"></i> Harare, Zimbabwe</li>
+        </ul>
+      </div>
+    </div>
+    <div class="bw-footer-bottom">
+      <span>&copy; {% now "Y" %} Bluewave Academy. All rights reserved.</span>
+      <span><a href="{% url 'siteapp:terms_of_service' %}">Terms</a> &nbsp;·&nbsp; <a href="{% url 'siteapp:privacy_policy' %}">Privacy</a></span>
+    </div>
+  </div>
+</footer>
+
+{% if messages %}
+<script id="bw-messages" type="application/json">[{% for m in messages %}{"tag": "{{ m.tags|escapejs }}", "text": "{{ m.message|escapejs }}"}{% if not forloop.last %},{% endif %}{% endfor %}]</script>
+{% endif %}
+<script src="{% static 'v3/bw.js' %}"></script>
+{% block extra_js %}{% endblock %}
+{% block zuri %}{% include 'siteapp/zuri_widget.html' %}{% endblock %}
+</body>
+</html>

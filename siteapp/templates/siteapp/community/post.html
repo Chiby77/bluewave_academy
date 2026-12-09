@@ -1,0 +1,145 @@
+{% extends base_template %}
+{% block title %}{{ post.title }} — Bluewave Community{% endblock %}
+{% block meta_description %}{{ post.body|truncatechars:155 }}{% endblock %}
+{% block nav_community %}active{% endblock %}
+{% block page_title %}Community{% endblock %}
+{% block page_subtitle %}{{ post.get_category_display }}{% endblock %}
+{% block extra_css %}
+<style>
+  .cp { display:grid; grid-template-columns:52px 1fr; gap:1rem; }
+  .cp-vote { display:flex; flex-direction:column; align-items:center; gap:.2rem; }
+  .cp-vote button { width:38px; height:34px; border-radius:10px; border:1px solid var(--bw-line); background:var(--bw-surface); color:var(--bw-muted); cursor:pointer; }
+  .cp-vote button.on { background:var(--bw-blue-soft); color:var(--bw-blue-2); border-color:var(--bw-blue-2); }
+  .cp-vote b { font-size:1.05rem; }
+  .cp-accept { margin-top:.4rem; color:var(--bw-green); font-size:1.3rem; }
+  .cp-reply { padding:1.1rem 1.2rem; border-bottom:1px solid var(--bw-line-2); }
+  .cp-reply.accepted { background:color-mix(in srgb, var(--bw-green-soft) 60%, transparent); }
+  .cp-reply.ai { border-left:3px solid var(--bw-blue-2); }
+  .cp-by { display:flex; align-items:center; gap:.55rem; font-size:.8rem; color:var(--bw-muted); margin-bottom:.6rem; }
+  .cp-by strong { color:var(--bw-ink); }
+</style>
+{% endblock %}
+{% block content %}
+{% include "siteapp/community/_wrap_start.html" %}
+<p class="bw-text-sm bw-mb-2"><a href="{% url 'siteapp:community' %}" style="text-decoration:none;">← Community</a> / {{ post.get_category_display }}</p>
+<div class="bw-split">
+  <div>
+    <article class="bw-card bw-card-pad">
+      <div class="cp">
+        <div class="cp-vote">
+          <button data-vote="post" data-id="{{ post.id }}" data-value="1" title="Useful"><i class="fa-solid fa-chevron-up"></i></button>
+          <b data-score="post-{{ post.id }}">{{ post.score }}</b>
+          <button data-vote="post" data-id="{{ post.id }}" data-value="-1" title="Not useful"><i class="fa-solid fa-chevron-down"></i></button>
+        </div>
+        <div style="min-width:0;">
+          <div class="bw-row-wrap bw-mb-1">
+            <span class="bw-badge">{{ post.get_category_display }}</span>
+            {% if post.is_solved %}<span class="bw-badge bw-badge-green"><i class="fa-solid fa-circle-check"></i> Solved</span>{% endif %}
+            {% if post.is_locked %}<span class="bw-badge bw-badge-amber"><i class="fa-solid fa-lock"></i> Locked</span>{% endif %}
+            {% for t in post.tag_list %}<a class="bw-badge bw-badge-blue" style="text-decoration:none;" href="{% url 'siteapp:community' %}?tag={{ t|urlencode }}">#{{ t }}</a>{% endfor %}
+          </div>
+          <h1 class="bw-h2" style="font-size:1.5rem;">{{ post.title }}</h1>
+          <div class="cp-by bw-mt-1"><span class="bw-avatar" style="width:28px;height:28px;font-size:.68rem;border-radius:8px;">{{ post.author.first_name|slice:":1"|upper }}{{ post.author.last_name|slice:":1"|upper }}</span><strong>{{ post.author.get_full_name|default:post.author.username }}</strong> · {{ post.created_at|date:"j M Y, H:i" }} · {{ post.views }} views</div>
+          <div class="bw-prose" data-md>{{ post.body }}</div>
+          {% if post.code %}
+          <div class="bw-mt-2"><div class="bw-between bw-text-xs bw-muted bw-mb-1"><span><i class="fa-solid fa-code"></i> {{ post.code_language|default:"code" }}</span><a href="{% url 'siteapp:ide' %}?lang={{ post.code_language|urlencode }}" class="bw-btn bw-btn-sm bw-btn-ghost" onclick="try{var d=JSON.parse(localStorage.getItem('bw-ide-drafts')||'{}');d['{{ post.code_language|escapejs }}']=document.getElementById('postCode').textContent;localStorage.setItem('bw-ide-drafts',JSON.stringify(d));}catch(e){}"><i class="fa-solid fa-play"></i> Open in IDE</a></div><pre class="bw-code" id="postCode">{{ post.code }}</pre></div>
+          {% endif %}
+          {% if can_moderate %}
+          <form method="post" action="{% url 'siteapp:community_moderate' post.slug %}" class="bw-row-wrap bw-mt-2">{% csrf_token %}
+            {% if request.user.is_staff %}
+            <button class="bw-btn bw-btn-sm bw-btn-ghost" name="action" value="pin"><i class="fa-solid fa-thumbtack"></i> {% if post.is_pinned %}Unpin{% else %}Pin{% endif %}</button>
+            <button class="bw-btn bw-btn-sm bw-btn-ghost" name="action" value="lock"><i class="fa-solid fa-lock"></i> {% if post.is_locked %}Unlock{% else %}Lock{% endif %}</button>
+            {% endif %}
+            <button class="bw-btn bw-btn-sm bw-btn-ghost" name="action" value="delete" onclick="return confirm('Delete this post and all replies?')" style="color:var(--bw-red);"><i class="fa-solid fa-trash"></i> Delete</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+
+    <div class="bw-between bw-mt-3 bw-mb-1">
+      <h2 class="bw-h3">{{ replies|length }} repl{{ replies|length|pluralize:"y,ies" }}</h2>
+      {% if request.user.is_authenticated and not has_ai_reply %}
+      <form method="post" action="{% url 'siteapp:community_ai_answer' post.slug %}">{% csrf_token %}<button class="bw-btn bw-btn-sm" type="submit" onclick="this.innerHTML='<i class=\'fa-solid fa-spinner fa-spin\'></i> Thinking…'"><i class="fa-solid fa-robot"></i> Ask Bluewave AI</button></form>
+      {% endif %}
+    </div>
+    <div class="bw-card">
+      {% for r in replies %}
+      <div class="cp-reply {% if post.accepted_reply_id == r.id %}accepted{% endif %} {% if r.is_ai %}ai{% endif %}" id="r{{ r.id }}">
+        <div class="cp">
+          <div class="cp-vote">
+            <button data-vote="reply" data-id="{{ r.id }}" data-value="1"><i class="fa-solid fa-chevron-up"></i></button>
+            <b data-score="reply-{{ r.id }}">{{ r.score }}</b>
+            <button data-vote="reply" data-id="{{ r.id }}" data-value="-1"><i class="fa-solid fa-chevron-down"></i></button>
+            {% if post.accepted_reply_id == r.id %}<span class="cp-accept" title="Accepted answer"><i class="fa-solid fa-circle-check"></i></span>{% endif %}
+          </div>
+          <div style="min-width:0;">
+            <div class="cp-by">
+              {% if r.is_ai %}<span class="bw-avatar" style="width:28px;height:28px;font-size:.75rem;border-radius:8px;background:var(--bw-grad);"><i class="fa-solid fa-robot"></i></span><strong>Bluewave AI</strong> <span class="bw-badge bw-badge-blue">AI</span>
+              {% else %}<span class="bw-avatar" style="width:28px;height:28px;font-size:.68rem;border-radius:8px;">{{ r.author.first_name|slice:":1"|upper }}{{ r.author.last_name|slice:":1"|upper }}</span><strong>{{ r.author.get_full_name|default:r.author.username }}</strong>{% if r.author.is_staff %} <span class="bw-badge bw-badge-violet">Tutor</span>{% endif %}{% endif %}
+              · {{ r.created_at|timesince }} ago
+            </div>
+            <div class="bw-prose" data-md>{{ r.body }}</div>
+            <div class="bw-row-wrap bw-mt-1">
+              {% if request.user.is_authenticated %}{% if request.user.id == post.author_id or request.user.is_staff %}
+              <form method="post" action="{% url 'siteapp:community_accept' r.id %}">{% csrf_token %}<button class="bw-btn bw-btn-sm bw-btn-ghost" style="color:var(--bw-green);"><i class="fa-solid fa-check"></i> {% if post.accepted_reply_id == r.id %}Unaccept{% else %}Accept answer{% endif %}</button></form>
+              {% endif %}
+              {% if request.user.is_staff or request.user.id == r.author_id %}
+              <form method="post" action="{% url 'siteapp:community_moderate' post.slug %}">{% csrf_token %}<input type="hidden" name="reply_id" value="{{ r.id }}"><button class="bw-btn bw-btn-sm bw-btn-ghost" name="action" value="delete_reply" onclick="return confirm('Delete reply?')" style="color:var(--bw-red);"><i class="fa-solid fa-trash"></i></button></form>
+              {% endif %}{% endif %}
+            </div>
+          </div>
+        </div>
+      </div>
+      {% empty %}
+      <div class="bw-empty"><i class="fa-regular fa-comment"></i><h3>No replies yet</h3><p>Know the answer? Help out below.</p></div>
+      {% endfor %}
+    </div>
+
+    {% if request.user.is_authenticated %}
+      {% if not post.is_locked or request.user.is_staff %}
+      <form method="post" action="{% url 'siteapp:community_reply' post.slug %}" class="bw-card bw-card-pad bw-mt-2">{% csrf_token %}
+        <label class="bw-label" for="replyBody">Your answer</label>
+        <textarea class="bw-textarea" id="replyBody" name="body" rows="6" required placeholder="Explain clearly. Use ``` fences for code."></textarea>
+        <div class="bw-between bw-mt-1"><span class="bw-help">Markdown supported: **bold**, `code`, ``` code blocks ```, lists.</span><button class="bw-btn bw-btn-primary" type="submit"><i class="fa-solid fa-reply"></i> Post answer</button></div>
+      </form>
+      {% endif %}
+    {% else %}
+      <div class="bw-card bw-card-pad bw-mt-2 bw-center"><p class="bw-mb-1">Sign in to answer or vote.</p><a class="bw-btn bw-btn-primary" href="{% url 'siteapp:login' %}?next={{ request.path|urlencode }}">Sign in</a> <a class="bw-btn" href="{% url 'siteapp:register' %}">Join free</a></div>
+    {% endif %}
+  </div>
+
+  <aside class="bw-stack">
+    <a class="bw-btn bw-btn-primary bw-btn-block" href="{% url 'siteapp:community_new' %}"><i class="fa-solid fa-plus"></i> Ask a question</a>
+    {% if related %}
+    <div class="bw-card bw-card-pad">
+      <h3 class="bw-h3 bw-mb-1">Related</h3>
+      {% for p in related %}<a href="{{ p.get_absolute_url }}" class="bw-text-sm" style="display:block;padding:.45rem 0;border-bottom:1px solid var(--bw-line-2);text-decoration:none;">{% if p.is_solved %}<i class="fa-solid fa-circle-check" style="color:var(--bw-green);"></i> {% endif %}{{ p.title }}</a>{% endfor %}
+    </div>
+    {% endif %}
+  </aside>
+</div>
+{% include "siteapp/community/_wrap_end.html" %}
+{{ my_votes|json_script:"my-votes" }}
+{% endblock %}
+{% block extra_js %}
+<script>
+(function () {
+  var mine = JSON.parse(document.getElementById('my-votes').textContent || '{}');
+  function mark(kind, id, val) {
+    document.querySelectorAll('[data-vote="' + kind + '"][data-id="' + id + '"]').forEach(function (b) { b.classList.toggle('on', +b.dataset.value === val); });
+  }
+  Object.keys(mine).forEach(function (k) { mark(k[0] === 'p' ? 'post' : 'reply', k.slice(1), mine[k]); });
+  document.querySelectorAll('[data-vote]').forEach(function (b) {
+    b.addEventListener('click', function () {
+      {% if not request.user.is_authenticated %}BW.toast('Sign in to vote.', 'info'); return;{% endif %}
+      BW.post('{% url "siteapp:community_vote" %}', { kind: b.dataset.vote, id: b.dataset.id, value: b.dataset.value }).then(function (d) {
+        if (!d.ok) { BW.toast(d.error || 'Could not vote', 'warning'); return; }
+        document.querySelector('[data-score="' + b.dataset.vote + '-' + b.dataset.id + '"]').textContent = d.score;
+        mark(b.dataset.vote, b.dataset.id, d.mine);
+      });
+    });
+  });
+})();
+</script>
+{% endblock %}

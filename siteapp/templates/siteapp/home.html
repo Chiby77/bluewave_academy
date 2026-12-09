@@ -1,217 +1,133 @@
+{% extends "siteapp/public_base.html" %}
 {% load static %}
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Bluewave Academy - Computer Science Excellence</title>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
-    <link rel="stylesheet" href="{% static 'css/home1.css' %}">
-</head>
-<body>
-    <nav class="navbar">
-        <div class="nav-container">
-            <div class="logo">
-                <img src="{% static 'images/logo.svg' %}" alt="Bluewave Academy">
-                <span>Bluewave Academy</span>
-            </div>
-            <ul class="nav-links">
-                <li><a href="{% url 'siteapp:home' %}" class="active">Home</a></li>
-                <li><a href="{% url 'siteapp:about' %}">About</a></li>
-                <li><a href="{% url 'siteapp:downloads' %}">Downloads</a></li>
-                <li><a href="{% url 'siteapp:blog' %}">Blog</a></li>
-                <li><a href="{% url 'siteapp:contact' %}">Contact</a></li>
-                <li><a href="{% url 'siteapp:login' %}" class="btn-nav">Student Portal</a></li>
-            </ul>
-            <div class="mobile-menu"><i class="fa-solid fa-bars"></i></div>
-        </div>
-    </nav>
+{% block title %}Bluewave Academy — Computer Science in Harare: live classes, exams, IDE &amp; AI tools{% endblock %}
 
-    <section class="hero">
-        <div class="hero-background">
-            <div class="image-slider">
-                <div class="slide" style="background-image: url('{% static 'images/slide1.jpg' %}');"></div>
-                <div class="slide" style="background-image: url('{% static 'images/slide2.jpg' %}');"></div>
-                <div class="slide" style="background-image: url('{% static 'images/slide3.jpg' %}');"></div>
-            </div>
-            <div class="hero-overlay"></div>
-        </div>
-        <div class="hero-content">
-            <h1 class="animate-in">Excellence in Computer Science Education</h1>
-            <p class="animate-in delay-1">Master the digital world with expert-led seminars, online courses, and personalized tutoring</p>
-            <div class="cta-buttons animate-in delay-2">
-                <a href="{% url 'siteapp:register' %}" class="btn btn-primary">Get Started Today</a>
-                <a href="{% url 'siteapp:about' %}" class="btn btn-secondary">Learn More</a>
-            </div>
-        </div>
-    </section>
+{% block content %}
+<section class="bw-hero">
+  <div class="bw-container bw-hero-grid">
+    <div>
+      <span class="bw-eyebrow">Bluewave Academy · Harare, Zimbabwe</span>
+      <h1 class="bw-h1 bw-mt-2">Learn Computer Science<br>the way it's <span style="background:linear-gradient(90deg,#38bdf8,#22d3ee);-webkit-background-clip:text;background-clip:text;color:transparent;">actually done.</span></h1>
+      <p class="bw-lead bw-mt-2">Live online lectures and private lessons, auto-graded exams, a free IDE for 30+ languages, AI that draws your ERDs and flowcharts, and a community that answers back — all in one portal for O-Level, A-Level and college students.</p>
+      <div class="bw-row-wrap bw-mt-3">
+        {% if request.user.is_authenticated %}
+        <a class="bw-btn bw-btn-grad bw-btn-lg" href="{% url 'siteapp:dashboard' %}"><i class="fa-solid fa-gauge"></i> Go to my portal</a>
+        {% else %}
+        <a class="bw-btn bw-btn-grad bw-btn-lg" href="{% url 'siteapp:register' %}"><i class="fa-solid fa-user-plus"></i> Join free</a>
+        {% endif %}
+        <a class="bw-btn bw-btn-lg" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18);color:#fff;" href="{% url 'siteapp:ide' %}"><i class="fa-solid fa-code"></i> Try the IDE — no sign-up</a>
+      </div>
+      <div class="bw-row-wrap bw-mt-3" style="color:#94a3b8;font-size:.85rem;gap:1.2rem;">
+        <span><i class="fa-solid fa-check" style="color:#22d3ee;"></i> ZIMSEC &amp; Cambridge syllabi</span>
+        <span><i class="fa-solid fa-check" style="color:#22d3ee;"></i> Works on phones &amp; low data</span>
+        <span><i class="fa-solid fa-check" style="color:#22d3ee;"></i> AI help, 24/7</span>
+      </div>
+    </div>
+    <div class="bw-hero-art">
+      <div class="bw-window">
+        <div class="bw-window-bar"><i></i><i></i><i></i></div>
+<pre><span class="c"># Bluewave IDE · Python</span>
+<span class="k">def</span> <span class="f">grade</span>(mark):
+    <span class="k">if</span> mark &gt;= <span class="s">75</span>: <span class="k">return</span> <span class="s">"A"</span>
+    <span class="k">if</span> mark &gt;= <span class="s">60</span>: <span class="k">return</span> <span class="s">"B"</span>
+    <span class="k">return</span> <span class="s">"Keep going!"</span>
 
-    <section class="stats">
-        <div class="stats-container">
-            <div class="stat-item">
-                <h3>500+</h3>
-                <p>Students Trained</p>
-            </div>
-            <div class="stat-item">
-                <h3>50+</h3>
-                <p>Courses Offered</p>
-            </div>
-            <div class="stat-item">
-                <h3>95%</h3>
-                <p>Success Rate</p>
-            </div>
-            <div class="stat-item">
-                <h3>24/7</h3>
-                <p>Online Support</p>
-            </div>
-        </div>
-    </section>
+<span class="k">for</span> m <span class="k">in</span> [<span class="s">88</span>, <span class="s">64</span>, <span class="s">41</span>]:
+    <span class="f">print</span>(m, grade(m))
+<span class="c">▶ 88 A · 64 B · 41 Keep going!</span></pre>
+      </div>
+      <div class="bw-float" style="left:-34px;bottom:46px;"><i style="background:#16a34a;"><i class="fa-solid fa-check"></i></i>Paper 2 auto-graded · 84%</div>
+      <div class="bw-float" style="right:-20px;top:-18px;"><i style="background:#dc2626;"><i class="fa-solid fa-video"></i></i>Live: SQL joins · 12 in class</div>
+    </div>
+  </div>
+</section>
 
-    <section class="features">
-        <h2 class="section-title">What We Offer</h2>
-        <div class="features-grid">
-            <div class="feature-card">
-                <div class="feature-icon"><i class="fa-solid fa-display"></i></div>
-                <h3>Online Seminars</h3>
-                <p>Join live interactive sessions from anywhere. Learn from industry experts and collaborate with peers in real-time.</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon"><i class="fa-solid fa-school"></i></div>
-                <h3>Physical Classes</h3>
-                <p>Hands-on training in our state-of-the-art facilities. Experience practical learning with the latest technology.</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon"><i class="fa-solid fa-user-tie"></i></div>
-                <h3>Private Tutoring</h3>
-                <p>One-on-one personalized instruction tailored to your learning pace and goals.</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon"><i class="fa-solid fa-book-open"></i></div>
-                <h3>Digital Resources</h3>
-                <p>Access comprehensive study materials, programming notes, and past papers anytime.</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon"><i class="fa-solid fa-clipboard-check"></i></div>
-                <h3>Online Exams</h3>
-                <p>Test your knowledge with our digital examination platform. Get instant AI-powered feedback.</p>
-            </div>
-            <div class="feature-card">
-                <div class="feature-icon"><i class="fa-solid fa-graduation-cap"></i></div>
-                <h3>Certification</h3>
-                <p>Earn recognized certificates upon course completion. Boost your resume.</p>
-            </div>
-        </div>
-    </section>
+<section class="bw-section-tight" style="background:#0b1324;">
+  <div class="bw-container bw-numbers">
+    <div class="bw-number"><b>{{ stats.students }}</b><span>registered students</span></div>
+    <div class="bw-number"><b>{{ stats.attempts }}</b><span>exam papers marked</span></div>
+    <div class="bw-number"><b>{{ stats.resources }}</b><span>papers, notes &amp; books</span></div>
+    <div class="bw-number"><b>30+</b><span>languages in the IDE</span></div>
+  </div>
+</section>
 
-    <section class="announcements">
-        <h2 class="section-title">Latest Announcements</h2>
-        <div class="announcements-container">
-            {% for announcement in announcements %}
-            <div class="announcement-card">
-                <div class="announcement-date">{{ announcement.created_at|date:"M d, Y" }}</div>
-                <h3>{{ announcement.title }}</h3>
-                <p>{{ announcement.content|truncatewords:30 }}</p>
-            </div>
-            {% empty %}
-            <p style="text-align: center; color: #64748b;">No announcements at the moment.</p>
-            {% endfor %}
-        </div>
-    </section>
+<section class="bw-section">
+  <div class="bw-container">
+    <div class="bw-section-head center">
+      <span class="bw-eyebrow">Everything in one portal</span>
+      <h2 class="bw-h2 bw-mt-1">Built for how CS students really study</h2>
+      <p class="bw-lead" style="margin-inline:auto;">Practise, get marked, get help and go again — without juggling ten different apps.</p>
+    </div>
+    <div class="bw-grid bw-grid-3">
+      <div class="bw-card bw-feature"><div class="bw-feature-icon" style="background:linear-gradient(135deg,#dc2626,#f97316);"><i class="fa-solid fa-video"></i></div><h3>Live classes &amp; private lessons</h3><p>Join lectures from your browser with camera, screen sharing, chat and raise-hand — or book one-on-one help with a tutor.</p></div>
+      <div class="bw-card bw-feature"><div class="bw-feature-icon"><i class="fa-solid fa-file-circle-check"></i></div><h3>Auto-graded exams &amp; tests</h3><p>Timed papers with MCQ, fill-in, numeric, essay and programming questions. Instant marks, topic breakdowns and feedback on every answer.</p></div>
+      <div class="bw-card bw-feature"><div class="bw-feature-icon" style="background:linear-gradient(135deg,#16a34a,#0d9488);"><i class="fa-solid fa-code"></i></div><h3>Free online IDE</h3><p>Python, Java, VB.NET, C, C++, C#, JavaScript, HTML/CSS, SQL and 20+ more. Save, share and let AI explain or fix your code.</p></div>
+      <div class="bw-card bw-feature"><div class="bw-feature-icon" style="background:linear-gradient(135deg,#7c3aed,#2563eb);"><i class="fa-solid fa-diagram-project"></i></div><h3>AI Diagram Studio</h3><p>Describe a system and get a textbook-correct ERD, flowchart, DFD or UML diagram — to scale, editable and exportable for your project.</p></div>
+      <div class="bw-card bw-feature"><div class="bw-feature-icon" style="background:linear-gradient(135deg,#0891b2,#22d3ee);"><i class="fa-solid fa-robot"></i></div><h3>AI tutor that knows you</h3><p>It sees which topics you lose marks on and teaches those first. Quiz mode, model exam answers and a coding mentor.</p></div>
+      <div class="bw-card bw-feature"><div class="bw-feature-icon" style="background:linear-gradient(135deg,#d97706,#f59e0b);"><i class="fa-solid fa-users"></i></div><h3>Community &amp; downloads</h3><p>Ask questions and get answers from classmates, tutors and AI. Download past papers, marking schemes and notes in one click.</p></div>
+    </div>
+  </div>
+</section>
 
-    <section class="blog-preview">
-        <h2 class="section-title">From Our Blog</h2>
-        <div class="blog-grid">
-            {% for post in latest_blogs %}
-            <div class="blog-card">
-                <div class="blog-image">
-                    {% if post.image %}
-                        <img src="{{ post.image.url }}" alt="{{ post.title }}" style="width:100%; height:100%; object-fit:cover; border-radius:12px;">
-                    {% else %}
-                        <i class="fa-solid fa-rocket" style="font-size:2rem; color:#2563eb;"></i>
-                    {% endif %}
-                </div>
-                <div class="blog-content">
-                    <div class="blog-meta">{{ post.created_at|date:"F d, Y" }}</div>
-                    <h3>{{ post.title }}</h3>
-                    <p>{{ post.content|truncatewords:15 }}</p>
-                    <a href="{% url 'siteapp:blog_detail' post.slug %}" class="read-more">Read More <i class="fa-solid fa-arrow-right"></i></a>
-                </div>
-            </div>
-            {% empty %}
-            <p class="text-center">New insights coming soon. Stay tuned!</p>
-            {% endfor %}
-        </div>
-    </section>
+<section class="bw-section bw-section-alt">
+  <div class="bw-container bw-grid bw-grid-2" style="align-items:center;gap:3rem;">
+    <div>
+      <span class="bw-eyebrow">The exam room</span>
+      <h2 class="bw-h2 bw-mt-1">Practise under real exam conditions</h2>
+      <p class="bw-lead">Server-timed papers that save every few seconds, so a dropped connection never costs you marks. Flag questions, jump around with the navigator, then see exactly where you lost marks.</p>
+      <ul class="bw-mt-2" style="padding-left:1.1rem;line-height:2;color:var(--bw-ink-2);">
+        <li>Programming questions run against real test cases</li>
+        <li>Written answers marked against the examiner's rubric</li>
+        <li>Practice mode with instant answers and explanations</li>
+        <li>Class position and strengths &amp; gaps after every paper</li>
+      </ul>
+      <a class="bw-btn bw-btn-primary bw-mt-2" href="{% url 'siteapp:exam_list' %}">See open papers <i class="fa-solid fa-arrow-right"></i></a>
+    </div>
+    <div class="bw-card bw-card-pad">
+      <div class="bw-between bw-mb-2"><strong>Paper 2 · Programming</strong><span class="bw-badge bw-badge-blue"><i class="fa-regular fa-clock"></i> 42:18</span></div>
+      <div class="bw-row-wrap bw-mb-2">{% for n in "123456789"|make_list %}<span class="bw-badge {% if forloop.counter < 6 %}bw-badge-blue{% elif forloop.counter == 7 %}bw-badge-amber{% endif %}" style="width:30px;height:30px;justify-content:center;border-radius:9px;">{{ n }}</span>{% endfor %}</div>
+      <p class="bw-text-sm" style="margin:0 0 .6rem;"><strong>Q6.</strong> Write a program that reads <em>n</em> numbers and prints the largest.</p>
+      <pre class="bw-code">n = int(input())
+nums = [int(input()) for _ in range(n)]
+print(max(nums))</pre>
+      <div class="bw-text-sm bw-mt-1" style="color:var(--bw-green);font-weight:700;">✔ 3/3 example tests passed</div>
+    </div>
+  </div>
+</section>
 
-    <section class="cta-section">
-        <div class="cta-background">
-            <div class="image-slider">
-                <div class="slide" style="background-image: url('{% static 'images/slide3.jpg' %}');"></div>
-                <div class="slide" style="background-image: url('{% static 'images/slide2.jpg' %}');"></div>
-                <div class="slide" style="background-image: url('{% static 'images/slide1.jpg' %}');"></div>
-            </div>
-            <div class="cta-overlay"></div>
-        </div>
-        <div class="cta-content">
-            <h2>Ready to Start Your Learning Journey?</h2>
-            <p>Join hundreds of students who have transformed their careers with Bluewave Academy</p>
-            <div class="cta-buttons">
-                <a href="{% url 'siteapp:register' %}" class="btn btn-primary">Register Now</a>
-                <a href="{% url 'siteapp:contact' %}" class="btn btn-outline">Contact Us</a>
-            </div>
-        </div>
-    </section>
+{% if latest_blogs %}
+<section class="bw-section">
+  <div class="bw-container">
+    <div class="bw-between bw-mb-3"><div><span class="bw-eyebrow">From the blog</span><h2 class="bw-h2 bw-mt-1">Latest articles</h2></div><a class="bw-btn" href="{% url 'siteapp:blog' %}">All posts →</a></div>
+    <div class="bw-grid bw-grid-3">
+      {% for post in latest_blogs %}
+      <a class="bw-card bw-card-link" href="{% url 'siteapp:blog_detail' post.slug %}" style="overflow:hidden;">
+        {% if post.image %}<img src="{{ post.image.url }}" alt="" style="width:100%;height:170px;object-fit:cover;display:block;" loading="lazy">{% else %}<div style="height:170px;background:var(--bw-grad);display:grid;place-items:center;color:#fff;font-size:2rem;"><i class="fa-solid fa-newspaper"></i></div>{% endif %}
+        <div class="bw-card-pad"><span class="bw-badge">{{ post.category }}</span><h3 class="bw-h3 bw-mt-1">{{ post.title }}</h3><p class="bw-muted bw-text-sm bw-mb-0">{{ post.content|striptags|truncatewords:20 }}</p></div>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</section>
+{% endif %}
 
-    <footer class="footer">
-        <div class="footer-content">
-            <div class="footer-section">
-                <div class="footer-logo">
-                    <img src="{% static 'images/logo.svg' %}" alt="Bluewave Academy">
-                    <h3>Bluewave Academy</h3>
-                </div>
-                <p>Empowering the next generation of tech leaders through quality computer science education.</p>
-            </div>
-            <div class="footer-section">
-                <h4>Quick Links</h4>
-                <ul>
-                    <li><a href="{% url 'siteapp:home' %}"><i class="fa-solid fa-house fa-xs"></i> Home</a></li>
-                    <li><a href="{% url 'siteapp:about' %}"><i class="fa-solid fa-circle-info fa-xs"></i> About Us</a></li>
-                    <li><a href="{% url 'siteapp:downloads' %}"><i class="fa-solid fa-download fa-xs"></i> Downloads</a></li>
-                    <li><a href="{% url 'siteapp:blog' %}"><i class="fa-solid fa-newspaper fa-xs"></i> Blog</a></li>
-                </ul>
-            </div>
-            <div class="footer-section">
-                <h4>Student Portal</h4>
-                <ul>
-                    <li><a href="{% url 'siteapp:login' %}"><i class="fa-solid fa-right-to-bracket fa-xs"></i> Login</a></li>
-                    <li><a href="{% url 'siteapp:register' %}"><i class="fa-solid fa-user-plus fa-xs"></i> Register</a></li>
-                    <li><a href="{% url 'siteapp:portal' %}"><i class="fa-solid fa-clipboard-list fa-xs"></i> Exams</a></li>
-                    <li><a href="{% url 'siteapp:downloads' %}"><i class="fa-solid fa-folder-open fa-xs"></i> Resources</a></li>
-                </ul>
-            </div>
-            <div class="footer-section">
-                <h4>Contact Us</h4>
-                <ul>
-                    <li><i class="fa-solid fa-phone fa-xs"></i> 0718176525</li>
-                    <li><a href="https://wa.me/263718176525"><i class="fa-brands fa-whatsapp fa-xs"></i> WhatsApp</a></li>
-                    <li><a href="mailto:info@bluewaveacademy.com"><i class="fa-solid fa-envelope fa-xs"></i> Email</a></li>
-                    <li><i class="fa-solid fa-location-dot fa-xs"></i> Harare, Zimbabwe</li>
-                </ul>
-            </div>
-        </div>
-        <div class="footer-bottom">
-            <p>&copy; 2026 Bluewave Academy. All rights reserved.</p>
-            <div class="social-links">
-                <a href="#" title="Facebook"><i class="fa-brands fa-facebook-f"></i></a>
-                <a href="#" title="Twitter/X"><i class="fa-brands fa-x-twitter"></i></a>
-                <a href="#" title="LinkedIn"><i class="fa-brands fa-linkedin-in"></i></a>
-                <a href="#" title="Instagram"><i class="fa-brands fa-instagram"></i></a>
-            </div>
-        </div>
-    </footer>
+{% if announcements %}
+<section class="bw-section-tight bw-section-alt">
+  <div class="bw-container">
+    <h2 class="bw-h3 bw-mb-2"><i class="fa-solid fa-bullhorn" style="color:var(--bw-amber);"></i> Announcements</h2>
+    <div class="bw-grid bw-grid-3">{% for a in announcements %}<div class="bw-card bw-card-pad"><strong>{{ a.title }}</strong><p class="bw-muted bw-text-sm bw-mb-0">{{ a.content|truncatewords:30 }}</p></div>{% endfor %}</div>
+  </div>
+</section>
+{% endif %}
 
-    <script src="{% static 'js/home.js' %}"></script>
-
-{% include 'siteapp/zuri_widget.html' %}
-</body>
-</html>
+<section class="bw-section bw-section-dark">
+  <div class="bw-container bw-center">
+    <h2 class="bw-h2" style="color:#fff;">Ready to level up?</h2>
+    <p class="bw-lead" style="margin:.8rem auto 1.6rem;color:#cbd5e1;">Create a free account in under a minute. Private lessons and classes: call or WhatsApp <strong style="color:#fff;">0718 176 525</strong>.</p>
+    <div class="bw-row-wrap" style="justify-content:center;">
+      <a class="bw-btn bw-btn-grad bw-btn-lg" href="{% url 'siteapp:register' %}">Join Bluewave Academy</a>
+      <a class="bw-btn bw-btn-lg" style="background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.18);color:#fff;" href="https://wa.me/263718176525" rel="noopener"><i class="fa-brands fa-whatsapp"></i> WhatsApp us</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

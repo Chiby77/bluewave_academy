@@ -6,6 +6,8 @@ Grades text, code, essay and PDF submissions with fallback keyword scoring.
 
 import os
 import json
+import re
+import time
 import threading
 from decimal import Decimal
 from typing import Dict, Optional
@@ -25,10 +27,10 @@ except ImportError:
     HAS_PYPDF = False
 
 
-# Latest Groq models (as of 2025)
-GROQ_PRIMARY_MODEL = "openai/gpt-oss-120b"          # Primary model (GPT OSS 120B)
-GROQ_SECONDARY_MODEL = "qwen/qwen3.6-27b"           # Secondary model
-GROQ_FALLBACK_MODEL = "deepseek-ai/DeepSeek-R1-V2"  # Final fallback
+# Valid Groq model IDs supported by current endpoint
+GROQ_PRIMARY_MODEL   = "openai/gpt-oss-120b"   # Best quality, deep reasoning & accurate scoring
+GROQ_SECONDARY_MODEL = "qwen/qwen3.6-27b"      # Fast, reliable secondary
+GROQ_FALLBACK_MODEL  = "openai/gpt-oss-20b"     # Lightweight, fast fallback
 
 
 class GroqGradingService:
@@ -67,7 +69,7 @@ class GroqGradingService:
     ) -> Dict:
         """Grade a text / short-answer / essay submission."""
         self.is_enabled()  # re-check in case singleton was stale
-        if not self.enabled or not student_answer.strip():
+        if not (student_answer or "").strip():
             return self._offline_grade(student_answer, answer_key, total_marks)
 
         prompt = f"""You are a fair and rigorous academic grader.
@@ -97,7 +99,8 @@ Return ONLY valid JSON:
   "improvement_tips": ["<tip 1>", "<tip 2>"],
   "reasoning": "<detailed grading explanation>"
 }}"""
-        return self._call_groq(prompt, total_marks)
+        return self._call_groq(prompt, total_marks,
+                               student_answer=student_answer, reference=answer_key)
 
     def grade_code_submission(
         self,
@@ -110,7 +113,7 @@ Return ONLY valid JSON:
     ) -> Dict:
         """Grade a programming / code submission."""
         self.is_enabled()  # re-check in case singleton was stale
-        if not self.enabled or not student_code.strip():
+        if not (student_code or "").strip():
             return self._offline_grade(student_code, expected_output, total_marks)
 
         prompt = f"""You are an expert software engineer grading a student's programming exam.
@@ -145,7 +148,8 @@ Return ONLY valid JSON:
   "improvement_tips": ["<tip 1>", "<tip 2>"],
   "reasoning": "<detailed explanation>"
 }}"""
-        return self._call_groq(prompt, total_marks)
+        return self._call_groq(prompt, total_marks,
+                               student_answer=student_code, reference=expected_output)
 
     def grade_pdf_submission(
         self,
@@ -174,42 +178,81 @@ Return ONLY valid JSON:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _call_groq(self, prompt: str, total_marks: int) -> Dict:
-        """Call Groq API with automatic model fallback (GPT OSS 120B first, then others)."""
+    def _call_groq(self, prompt: str, total_marks: int,
+                   student_answer: str = "", reference: str = "") -> Dict:
+        """Call Groq API with automatic model fallback and rate-limit backoff.
+        Always produces a usable score — falls back to keyword matching on
+        total API failure rather than returning zeros.
+        """
         models_to_try = [GROQ_PRIMARY_MODEL, GROQ_SECONDARY_MODEL, GROQ_FALLBACK_MODEL]
-        
-        for model in models_to_try:
-            try:
-                response = self.client.chat.completions.create(
-                    model=model,
-                    messages=[
-                        {
-                            "role": "system",
-                            "content": "You are an expert academic grader. Return only valid JSON as instructed.",
-                        },
-                        {"role": "user", "content": prompt},
-                    ],
-                    temperature=0.2,
-                    max_tokens=1200,
-                )
-                return self._parse_response(response.choices[0].message.content, total_marks)
-            except Exception as e:
-                print(f"[Groq Grading] Error with model {model}: {e}")
-                continue
-                
-        # All models failed
-        return self._get_error_response(total_marks)
 
-    def _parse_response(self, text: str, total_marks: int) -> Dict:
+        last_error = None
+        if not self.enabled:
+            models_to_try = []  # skip Groq entirely, go straight to the secondary providers
+        for model in models_to_try:
+            for attempt in range(2):  # up to 2 attempts per model with jittered backoff on rate limits
+                try:
+                    response = self.client.chat.completions.create(
+                        model=model,
+                        messages=[
+                            {
+                                "role": "system",
+                                "content": "You are an expert academic grader. Return only valid JSON as instructed.",
+                            },
+                            {"role": "user", "content": prompt},
+                        ],
+                        temperature=0.2,
+                        max_tokens=1200,
+                    )
+                    return self._parse_response(
+                        response.choices[0].message.content, total_marks,
+                        student_answer=student_answer, reference=reference,
+                    )
+                except Exception as e:
+                    last_error = e
+                    err_str = str(e).lower()
+                    if "429" in err_str or "rate limit" in err_str or "too many requests" in err_str:
+                        sleep_time = 0.8 * (attempt + 1)
+                        print(f"[Groq Grading] Rate limit on model {model}, backing off for {sleep_time}s...")
+                        time.sleep(sleep_time)
+                        continue
+                    else:
+                        print(f"[Groq Grading] Model {model} failed: {e}")
+                        break
+
+        # Groq unavailable — try Gemini / OpenRouter / OpenAI via the shared AI engine
         try:
-            clean = text.strip()
-            if clean.startswith("```json"):
-                clean = clean[7:]
-            if clean.startswith("```"):
-                clean = clean[3:]
-            if clean.endswith("```"):
-                clean = clean[:-3]
-            clean = clean.strip()
+            from .ai_engine import ai_chat
+            res = ai_chat(
+                [
+                    {"role": "system", "content": "You are an expert academic grader. Return only valid JSON as instructed."},
+                    {"role": "user", "content": prompt},
+                ],
+                temperature=0.2, max_tokens=1200, json_mode=True, skip=("groq",),
+            )
+            if res:
+                parsed = self._parse_response(res.text, total_marks,
+                                              student_answer=student_answer, reference=reference)
+                parsed["provider"] = res.label
+                return parsed
+        except Exception as e:  # noqa: BLE001
+            last_error = e
+
+        # All providers failed — keyword fallback, never zeros
+        print(f"[Groq Grading] All AI providers failed. Using offline fallback. Last error: {last_error}")
+        return self._offline_grade(student_answer or "", reference or "", total_marks)
+
+    def _parse_response(self, text: str, total_marks: int,
+                        student_answer: str = "", reference: str = "") -> Dict:
+        try:
+            clean = (text or "").strip()
+            # Remove reasoning/thought tags emitted by thinking models (e.g. Qwen, DeepSeek, GPT-OSS)
+            clean = re.sub(r"<think>[\s\S]*?</think>", "", clean, flags=re.DOTALL).strip()
+
+            # Extract outermost JSON object if present
+            json_match = re.search(r"\{[\s\S]*\}", clean)
+            if json_match:
+                clean = json_match.group(0)
 
             data = json.loads(clean)
             score = max(0, min(int(data.get("score", 0)), total_marks))
@@ -219,7 +262,7 @@ Return ONLY valid JSON:
                 "score": Decimal(str(score)),
                 "percentage": percentage,
                 "is_correct": data.get("is_correct", score >= total_marks * 0.8),
-                "feedback": data.get("feedback", "Graded by Groq AI."),
+                "feedback": data.get("feedback", "Graded by AI."),
                 "strengths": data.get("strengths", []),
                 "improvements": data.get("improvements", []),
                 "improvement_tips": data.get("improvement_tips", []),
@@ -228,7 +271,8 @@ Return ONLY valid JSON:
             }
         except (json.JSONDecodeError, ValueError) as e:
             print(f"[Groq Grading] Parse error: {e} | Raw: {text[:300]}")
-            return self._get_error_response(total_marks)
+            # Fall back to keyword matching — never return zeros
+            return self._offline_grade(student_answer, reference, total_marks)
 
     def _extract_pdf_text(self, pdf_bytes: bytes) -> str:
         if not HAS_PYPDF:
@@ -250,14 +294,27 @@ Return ONLY valid JSON:
 
     def _offline_grade(self, student_answer: str, reference: str, total_marks: int) -> Dict:
         """Keyword-matching fallback when Groq is unavailable."""
-        student_lower = student_answer.lower()
-        ref_lower = reference.lower()
-        keywords = {w for w in ref_lower.split() if len(w) > 3}
-        if keywords:
-            matched = sum(1 for w in keywords if w in student_lower)
-            ratio = matched / len(keywords)
+        student_lower = (student_answer or "").strip().lower()
+        ref_lower = (reference or "").strip().lower()
+        
+        if not ref_lower:
+            ratio = 0.0
+        elif student_lower == ref_lower:
+            ratio = 1.0
         else:
-            ratio = 0.5
+            ref_words = set(re.findall(r'[a-z0-9]+', ref_lower))
+            if len(ref_words) > 3:
+                keywords = {w for w in ref_words if len(w) > 2 and w not in {"the", "and", "for", "that", "this"}}
+            else:
+                keywords = ref_words
+                
+            if keywords:
+                student_words = set(re.findall(r'[a-z0-9]+', student_lower))
+                matched = len(keywords.intersection(student_words))
+                ratio = matched / len(keywords)
+            else:
+                ratio = 1.0 if ref_lower in student_lower else 0.0
+                
         score = max(0, min(round(ratio * total_marks), total_marks))
         return {
             "score": Decimal(str(score)),

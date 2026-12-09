@@ -1,0 +1,33 @@
+{% extends "siteapp/student/base_student.html" %}
+{% block title %}Private lessons — Bluewave Academy{% endblock %}
+{% block nav_private %}active{% endblock %}
+{% block page_title %}Private lessons{% endblock %}
+{% block page_subtitle %}One-on-one tutoring over video or in person{% endblock %}
+{% block content %}
+<div class="bw-split">
+  <form method="post" class="bw-card bw-card-pad">
+    {% csrf_token %}
+    <h2 class="bw-h3 bw-mb-2">Request a lesson</h2>
+    <label class="bw-field"><span class="bw-label">What do you need help with?</span><input class="bw-input" name="topic" required maxlength="200" placeholder="e.g. VB.NET arrays for my practical, or SQL joins"></label>
+    <label class="bw-field"><span class="bw-label">Details (optional)</span><textarea class="bw-textarea" name="details" placeholder="Your level, exam date, what you've tried…"></textarea></label>
+    <div class="bw-grid bw-grid-2">
+      <label class="bw-field"><span class="bw-label">Preferred days / times</span><input class="bw-input" name="preferred_times" placeholder="e.g. weekdays after 4pm"></label>
+      <label class="bw-field"><span class="bw-label">Mode</span><select class="bw-select" name="mode"><option value="online">Online (video call)</option><option value="physical">In person (Harare)</option></select></label>
+    </div>
+    <button class="bw-btn bw-btn-primary" type="submit"><i class="fa-solid fa-paper-plane"></i> Send request</button>
+  </form>
+  <aside class="bw-card">
+    <div class="bw-card-head"><h3 class="bw-h3">My requests</h3></div>
+    <div class="bw-card-body">
+      {% for r in requests %}
+      <div style="padding:.6rem 0;border-bottom:1px solid var(--bw-line-2);">
+        <div class="bw-between"><strong class="bw-text-sm">{{ r.topic }}</strong><span class="bw-badge {% if r.status == 'scheduled' %}bw-badge-green{% elif r.status == 'declined' %}bw-badge-red{% else %}bw-badge-amber{% endif %}">{{ r.get_status_display }}</span></div>
+        <div class="bw-text-xs bw-muted">{{ r.created_at|date:"j M Y" }} · {{ r.get_mode_display }}</div>
+        {% if r.session %}<a class="bw-btn bw-btn-sm bw-btn-primary bw-mt-1" href="{% url 'siteapp:live_room' r.session.room_code %}"><i class="fa-solid fa-video"></i> {{ r.session.scheduled_start|date:"D j M, H:i" }}</a>{% endif %}
+        {% if r.admin_note %}<div class="bw-help">{{ r.admin_note }}</div>{% endif %}
+      </div>
+      {% empty %}<p class="bw-muted bw-text-sm">No requests yet.</p>{% endfor %}
+    </div>
+  </aside>
+</div>
+{% endblock %}

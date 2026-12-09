@@ -1,0 +1,105 @@
+{% extends "siteapp/student/base_student.html" %}
+{% block title %}Live Classes — Bluewave Academy{% endblock %}
+{% block nav_live %}active{% endblock %}
+{% block page_title %}Live classes{% endblock %}
+{% block page_subtitle %}Online lectures, small-group tutorials and private lessons{% endblock %}
+
+{% block content %}
+<div class="bw-page-head">
+  <div><h1>Live classes</h1><p>Join from your browser — camera, mic, screen sharing, chat and raise-hand built in. No app to install.</p></div>
+  <div class="bw-row-wrap">
+    <a class="bw-btn" href="{% url 'siteapp:lesson_request' %}"><i class="fa-solid fa-user-graduate"></i> Book a private lesson</a>
+    {% if request.user.is_staff %}<a class="bw-btn bw-btn-primary" href="{% url 'siteapp:live_session_create' %}"><i class="fa-solid fa-plus"></i> Schedule a class</a>{% endif %}
+  </div>
+</div>
+
+{% if live_now %}
+<div class="bw-banner bw-mb-3">
+  <div class="bw-between" style="flex-wrap:wrap;">
+    <div>
+      <span class="bw-badge bw-badge-red" style="background:rgba(239,68,68,.2);color:#fecaca;"><span class="bw-live-dot"></span> LIVE NOW</span>
+      {% for s in live_now|slice:":1" %}
+      <h2 class="bw-h2 bw-mt-1" style="color:#fff;">{{ s.title }}</h2>
+      <p style="color:#cbd5e1;margin:.3rem 0 0;">with {{ s.host.get_full_name|default:s.host.username }} · {{ s.get_session_type_display }}</p>
+    </div>
+    <a class="bw-btn bw-btn-grad bw-btn-lg" href="{% url 'siteapp:live_room' s.room_code %}"><i class="fa-solid fa-video"></i> Join now</a>
+      {% endfor %}
+  </div>
+</div>
+{% endif %}
+
+<div class="bw-split">
+  <div>
+    <h2 class="bw-h3 bw-mb-2">Upcoming</h2>
+    {% for s in upcoming %}
+    <div class="bw-card bw-card-pad bw-mb-2">
+      <div class="bw-row" style="align-items:flex-start;">
+        <div class="bw-center" style="min-width:64px;padding:.5rem;border-radius:12px;background:var(--bw-blue-soft);color:var(--bw-blue-2);">
+          <div class="bw-text-xs bw-fw-8">{{ s.scheduled_start|date:"M"|upper }}</div>
+          <div style="font-size:1.5rem;font-weight:800;line-height:1;">{{ s.scheduled_start|date:"j" }}</div>
+          <div class="bw-text-xs">{{ s.scheduled_start|date:"H:i" }}</div>
+        </div>
+        <div style="flex:1;min-width:0;">
+          <div class="bw-row-wrap" style="gap:.35rem;">
+            <span class="bw-badge {% if s.session_type == 'private' %}bw-badge-violet{% else %}bw-badge-blue{% endif %}">{{ s.get_session_type_display }}</span>
+            {% if s.status == 'live' %}<span class="bw-badge bw-badge-red"><span class="bw-live-dot"></span> Live</span>{% endif %}
+            {% if s.classroom %}<span class="bw-badge">{{ s.classroom.name }}</span>{% endif %}
+            {% if s.course %}<span class="bw-badge">{{ s.course.title }}</span>{% endif %}
+          </div>
+          <h3 class="bw-h3 bw-mt-1">{{ s.title }}</h3>
+          <p class="bw-muted bw-text-sm bw-mb-0">{{ s.duration_minutes }} min · host {{ s.host.get_full_name|default:s.host.username }}{% if s.description %} · {{ s.description|truncatechars:110 }}{% endif %}</p>
+        </div>
+        <div class="bw-gap-sm" style="display:flex;flex-direction:column;gap:.4rem;">
+          {% if s.is_joinable_now or request.user.is_staff %}
+          <a class="bw-btn bw-btn-primary" href="{% url 'siteapp:live_room' s.room_code %}"><i class="fa-solid fa-video"></i> {% if request.user.is_staff and s.status != 'live' %}Start{% else %}Join{% endif %}</a>
+          {% else %}
+          <span class="bw-btn is-disabled" title="Opens 15 minutes before start"><i class="fa-regular fa-clock"></i> Opens soon</span>
+          {% endif %}
+          {% if request.user.is_staff %}<a class="bw-btn bw-btn-sm bw-btn-ghost" href="{% url 'siteapp:live_session_edit' s.id %}">Edit</a>{% endif %}
+        </div>
+      </div>
+    </div>
+    {% empty %}
+    <div class="bw-card bw-empty"><i class="fa-solid fa-video-slash"></i><h3>No classes scheduled</h3><p>When your instructor schedules a class you'll be notified and it will appear here.</p></div>
+    {% endfor %}
+
+    {% if past %}
+    <h2 class="bw-h3 bw-mt-3 bw-mb-2">Past sessions &amp; recordings</h2>
+    <div class="bw-card"><div class="bw-table-wrap"><table class="bw-table">
+      {% for s in past %}<tr>
+        <td><strong>{{ s.title }}</strong><div class="bw-text-xs bw-muted">{{ s.scheduled_start|date:"j M Y, H:i" }} · {{ s.get_session_type_display }}</div></td>
+        <td class="bw-right">
+          {% if s.recording_url %}<a class="bw-btn bw-btn-sm" href="{{ s.recording_url }}" target="_blank" rel="noopener"><i class="fa-solid fa-circle-play"></i> Recording</a>{% endif %}
+          {% if s.notes %}<button class="bw-btn bw-btn-sm bw-btn-ghost" onclick="this.closest('tr').nextElementSibling.hidden=!this.closest('tr').nextElementSibling.hidden">Notes</button>{% endif %}
+          {% if request.user.is_staff %}<a class="bw-btn bw-btn-sm bw-btn-ghost" href="{% url 'siteapp:live_attendance' s.room_code %}">Attendance</a>{% endif %}
+        </td>
+      </tr>{% if s.notes %}<tr hidden><td colspan="2"><div class="bw-prose" data-md>{{ s.notes }}</div></td></tr>{% endif %}{% endfor %}
+    </table></div></div>
+    {% endif %}
+  </div>
+
+  <aside class="bw-stack">
+    <div class="bw-card bw-card-pad">
+      <h3 class="bw-h3"><i class="fa-solid fa-user-graduate" style="color:var(--bw-violet);"></i> Private lessons</h3>
+      <p class="bw-muted bw-text-sm">One-on-one help with a tutor over video — for exams, projects or a topic you're stuck on.</p>
+      <a class="bw-btn bw-btn-block" href="{% url 'siteapp:lesson_request' %}">Request a lesson</a>
+      {% if my_requests %}
+      <div class="bw-mt-2">{% for r in my_requests %}
+        <div class="bw-between bw-text-sm" style="padding:.45rem 0;border-top:1px solid var(--bw-line-2);">
+          <span class="bw-truncate">{{ r.topic }}</span>
+          {% if r.session %}<a class="bw-badge bw-badge-green" href="{% url 'siteapp:live_room' r.session.room_code %}">{{ r.session.scheduled_start|date:"j M H:i" }}</a>{% else %}<span class="bw-badge {% if r.status == 'declined' %}bw-badge-red{% else %}bw-badge-amber{% endif %}">{{ r.get_status_display }}</span>{% endif %}
+        </div>{% endfor %}</div>
+      {% endif %}
+    </div>
+    <div class="bw-card bw-card-pad bw-text-sm">
+      <h3 class="bw-h3 bw-mb-1">Before you join</h3>
+      <ul style="padding-left:1.1rem;line-height:1.8;margin:0;">
+        <li>Use Chrome, Edge, Firefox or Safari (up to date).</li>
+        <li>Allow camera &amp; microphone when asked.</li>
+        <li>On weak data? Join with video off — audio uses far less.</li>
+        <li>Use headphones to avoid echo.</li>
+      </ul>
+    </div>
+  </aside>
+</div>
+{% endblock %}
